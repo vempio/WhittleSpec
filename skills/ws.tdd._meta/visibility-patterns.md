@@ -66,7 +66,7 @@ fn test_output_mapper_throws_on_missing_file() {}
 ```gherkin
 @todo
 Scenario: Daemon loads config from default path when no args provided
-  # AC: R-16 - verify backward compatibility without CLI args
+  # AC: order-import AC-16 - verify backward compatibility without CLI args
 ```
 
 Scenarios bind to pytest test functions; `@todo` scenario binds via `@pytest.mark.todo` + `pytest.skip()`:
@@ -89,7 +89,7 @@ Feature files live alongside test code (`tests/bdd/*.feature`), not a top-level 
 ```gherkin
 @todo
 Scenario: Daemon loads config from default path when no args provided
-  # AC: R-16 - verify backward compatibility without CLI args
+  # AC: order-import AC-16 - verify backward compatibility without CLI args
 ```
 
 Configure `behave.ini` to exclude `@todo` scenarios from default runs:
@@ -108,7 +108,7 @@ Same `@todo` tag pattern:
 ```gherkin
 @todo
 Scenario: User receives confirmation email after registration
-  # AC: R-5 - email sent within 30 seconds
+  # AC: order-import AC-5 - email sent within 30 seconds
 ```
 
 Exclude with `--tags "not @todo"` in runner configuration.

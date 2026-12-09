@@ -64,6 +64,10 @@ skills are plain files, and [INSTALL.md](INSTALL.md) has a route that copies the
 no shell and no build tool at all. The clone-and-build route additionally wants a POSIX
 shell, `make`, and working symlinks. Git is a convenience, not a requirement.
 
+Python 3 is optional. Only `ws-trace.py` needs it: the check that links each acceptance
+criterion to the tests citing it. Without Python, the agent reads those links itself and
+tells you it did.
+
 Linux, macOS and WSL are supported and tested.
 
 Windows-native now has an install route that needs no shell, and the runtime degrades

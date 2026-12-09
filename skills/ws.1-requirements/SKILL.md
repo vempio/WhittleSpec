@@ -73,8 +73,11 @@ Write to `requirements.md` (single-cycle, default) or `umbrella-requirements.md`
 As a [user type] I want [goal] So that [benefit]
 
 ### Acceptance criteria
-<!-- Each AC directly becomes a test case. Can't write the test = can't build it. -->
-- Given [context], When [action], Then [outcome]
+<!-- Each AC directly becomes a test case. Can't write the test = can't build it.
+     Numbering rules: § Criterion numbers
+-->
+- AC-1: Given [context], When [action], Then [outcome]
+- AC-2 (demo): Given [context], When [action], Then [what a person observes]
 
 ### Out of scope
 <!-- Routine exclusions only. Scope cuts that would surprise the user belong in Decisions. -->
@@ -112,6 +115,10 @@ As a [user type] I want [goal] So that [benefit]
 **Surface**: Error states (fail-fast over silent fallbacks) / edge cases (empty? huge?) / boundaries (max? min?) / existing behavior ("How today?") / pragmatic alternatives ("Why not Excel?") / failure visibility (loud/silent?) / **integration field authority** ("Which fields used directly vs. recalculated?" -- mandatory for webhook/API integration) / **assumptions against real instances** (look at the actual data, files and target system the spec relies on: "Does every target item really have this file / field / format today?" -- an assumed-present artefact is a spec gap until one real instance is inspected).
 
 **Loaded vocabulary**: Words like "available", "current", "bookable", "valid", "live", "active", "ready" *sound* obvious but operationalise differently in code. For every loaded word in an AC, force a definition. "Currently available" = "in the source-of-truth list" or "in that list AND in the future AND not sold-out"? Different code, different production behaviour. If the spec doesn't pin it, the implementation gets to choose silently — and the choice surfaces as a bug after ship.
+
+#### Criterion numbers
+
+Each criterion starts `AC-n:`, unique in its spec. Tests cite it with the spec's name, `AC: <spec> AC-n`, and tasks name it in their `Delivers:` line, so a number is never reused or renumbered: a new criterion takes the next unused number, and a dropped one stays as `AC-n: (removed) <old text>`. A criterion no automated test can prove — a hardware observation, a reviewer's judgement — is written `AC-n (demo):`; the completion gate accepts the task's recorded demo for it instead of a citing test. Refining (Mode 2) follows the same rules.
 
 #### AC negative-case discipline
 

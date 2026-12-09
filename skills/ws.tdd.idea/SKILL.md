@@ -38,17 +38,17 @@ Framework-native markers, by way of illustration: `@pytest.mark.todo` / `test.to
 # pytest -- with AC traceability
 @pytest.mark.todo
 def test_output_mapper_throws_on_missing_file():
-    """AC: R-3 (missing files must cause immediate, clear failure)"""
+    """AC: order-import AC-3 (missing files must cause immediate, clear failure)"""
     pytest.skip("TODO")
 
 @pytest.mark.todo
 def test_output_mapper_parses_valid_xml():
-    """AC: R-1 (valid XML produces correct output structure)"""
+    """AC: order-import AC-1 (valid XML produces correct output structure)"""
     pytest.skip("TODO")
 
 @pytest.mark.todo
 def test_output_mapper_rejects_malformed_xml_with_clear_error():
-    """AC: R-2 (malformed input rejected with actionable error message)"""
+    """AC: order-import AC-2 (malformed input rejected with actionable error message)"""
     pytest.skip("TODO")
 
 # Beyond ACs: edge cases and invariants
@@ -59,18 +59,18 @@ def test_output_mapper_handles_empty_xml():
 
 ```javascript
 // Jest -- built-in todo support
-test.todo("OutputMapper throws on missing file (AC: R-3, immediate clear failure)");
-test.todo("OutputMapper parses valid XML correctly (AC: R-1, correct output structure)");
-test.todo("OutputMapper rejects malformed XML with clear error (AC: R-2, actionable error)");
+test.todo("OutputMapper throws on missing file (AC: order-import AC-3, immediate clear failure)");
+test.todo("OutputMapper parses valid XML correctly (AC: order-import AC-1, correct output structure)");
+test.todo("OutputMapper rejects malformed XML with clear error (AC: order-import AC-2, actionable error)");
 // Beyond ACs
 test.todo("OutputMapper handles empty XML");
 ```
 
 ```cpp
 // Catch2
-TEST_CASE("OutputMapper throws on missing file", "[.][todo]") { SKIP("TODO (AC: R-3, immediate clear failure)"); }
-TEST_CASE("OutputMapper parses valid XML correctly", "[.][todo]") { SKIP("TODO (AC: R-1, correct output structure)"); }
-TEST_CASE("OutputMapper rejects malformed XML with clear error", "[.][todo]") { SKIP("TODO (AC: R-2, actionable error)"); }
+TEST_CASE("OutputMapper throws on missing file", "[.][todo]") { SKIP("TODO (AC: order-import AC-3, immediate clear failure)"); }
+TEST_CASE("OutputMapper parses valid XML correctly", "[.][todo]") { SKIP("TODO (AC: order-import AC-1, correct output structure)"); }
+TEST_CASE("OutputMapper rejects malformed XML with clear error", "[.][todo]") { SKIP("TODO (AC: order-import AC-2, actionable error)"); }
 // Beyond ACs
 TEST_CASE("OutputMapper handles empty XML", "[.][todo]") { SKIP("TODO"); }
 ```
@@ -81,19 +81,19 @@ TEST_CASE("OutputMapper handles empty XML", "[.][todo]") { SKIP("TODO"); }
 
 @config @todo
 Scenario: Daemon loads config from default path when no args provided
-  # AC: R-16 - verify backward compatibility without CLI args
+  # AC: order-import AC-16 - verify backward compatibility without CLI args
 
 @config @error @todo
 Scenario: Daemon exits with error on missing config file
-  # AC: R-17 - fail-fast principle, no silent fallback
+  # AC: order-import AC-17 - fail-fast principle, no silent fallback
 
 @config @sensors @todo
 Scenario: Multi-sensor config processes all configured devices
-  # AC: R-16 - config-driven filtering
+  # AC: order-import AC-16 - config-driven filtering
 
 @config @sensors @todo
 Scenario: Unknown sensors filtered at INFO level not ERROR
-  # AC: R-16 - expected operational behavior, not a failure
+  # AC: order-import AC-16 - expected operational behavior, not a failure
 
 # Beyond ACs: entry-point test
 @integration @e2e @todo

@@ -179,7 +179,7 @@ spine to reach one procedure.
 
 ## Requirement Traceability
 
-With SDD context (`requirements.md` / `umbrella-requirements.md`), tests trace via `AC:` tags in Goal comments (e.g., `# Goal: Verify fail-fast on missing file (AC: R-3)`). Coverage reported after `/ws.tdd.idea` and each `/ws.tdd.red` batch. Without SDD context, skip. Full procedures: `ws.tdd._meta/traceability.md`.
+With SDD context (`requirements.md` / `umbrella-requirements.md`), tests cite criteria in Goal comments as `AC: <spec> AC-n` (e.g., `# Goal: Verify fail-fast on missing file (AC: order-import AC-3)`). Coverage reported after `/ws.tdd.idea` and each `/ws.tdd.red` batch. Without SDD context, skip. Full procedures: `ws.tdd._meta/traceability.md`.
 
 ## Integration Tests
 

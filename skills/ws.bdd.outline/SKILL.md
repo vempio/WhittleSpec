@@ -54,7 +54,7 @@ Scenario: Daemon loads config from default path when no args provided
 # GOOD -- domain language:
 @config @todo
 Scenario: Daemon loads config from default path when no args provided
-  # AC: R-16 - verify backward compatibility without CLI args
+  # AC: order-import AC-16 - verify backward compatibility without CLI args
   Given the daemon configuration file exists at the default path
   And the configuration defines 3 sensors
   When the daemon starts without command-line arguments

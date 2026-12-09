@@ -4,15 +4,17 @@ Reference material for linking tests to acceptance criteria when SDD context is 
 
 ## AC References in Test Comments
 
-Use an `AC:` tag in the test's Goal comment to identify which acceptance criterion a test covers, with a brief summary so the reader doesn't have to look it up:
+Cite the criterion a test covers in its Goal comment as `AC: <spec> AC-n` — the spec's directory name and the criterion's number from `requirements.md` / `umbrella-requirements.md` — with a brief summary so the reader doesn't have to look it up:
 
 ```python
-# Goal: Verify fail-fast on missing file (AC: R-3, immediate clear failure)
+# Goal: Verify fail-fast on missing file (AC: order-import AC-3, immediate clear failure)
 ```
 
-The identifier (`R-3`, `AC-2`, etc.) matches however criteria are numbered in `requirements.md` / `umbrella-requirements.md`. The summary is a few words, not a copy of the full AC. A single test may cover multiple criteria; a single criterion may need multiple tests. Many tests (edge cases, invariants) won't trace to any AC -- that's normal and expected.
+The spec's name keeps citations unambiguous when tests serve several specs, and keeps them valid after a spec moves to `specs/_completed/`. A test covering several criteria names them together: `AC: order-import AC-1, AC-3`. A single criterion may need multiple tests. The summary is a few words, not a copy of the full AC. Citations are the only link from a test to a criterion: old forms without the spec's name, such as a bare `R-3` or `(AC 2)`, are not counted. Many tests (edge cases, invariants) won't trace to any AC -- that's normal and expected.
 
 ## Coverage Reporting
+
+The report comes from `ws-trace.py` in the `ws._meta` skill directory (the sibling rule), run from the project root as `python3 …/ws-trace.py specs/<spec>`. It prints each criterion with its citing tests as JSON; a citation on a test still marked todo or skip counts as pending, not as coverage. Without Python, read the citations yourself and say that you did.
 
 At two points in the cycle, report coverage status:
 

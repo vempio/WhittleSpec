@@ -35,7 +35,7 @@ Discovery -> CURRENT work or FUTURE?
 1. **Identify affected levels** -- Requirements / plan / tasks change? Does it ripple?
 2. **Assess scope impact** -- Minor tweak? Restructure? Scope reduction (good!) / expansion (be wary)?
 3. **Propose specific changes** -- Quote current, show proposed, explain why.
-4. **Update artifacts** with user approval.
+4. **Update artifacts** with user approval. Criteria keep their numbers (`ws.1-requirements` § Criterion numbers): a new criterion takes the next unused number, a dropped one stays as `AC-n: (removed) <old text>`, and one no automated test can prove is marked `AC-n (demo):`. An open spec whose criteria have no numbers yet gets them now, in their current order.
 5. **Review affected artifacts** -- Run `/ws.review` (composable mode) on changed artifacts. Catches second-order problems: fix for one gap may open another.
 6. **Restructure task list** if discovery affects tasks:
    - **Stable task numbering (HARD RULE)**: Never renumber existing tasks. Completed `[x]` and in-flight `[~]` keep their numbers. New tasks use letter suffixes: between 19 and 20, insert 19a (then 19b, 19c).

@@ -1,0 +1,361 @@
+"""Tests for skills/ws._meta/ws-trace.py, the report linking a spec's criteria to the tests citing them.
+
+Each test builds a throwaway project with a spec and test files, runs the script on it, and reads the
+JSON it prints. Run directly (`python3 build/ws_trace_test.py`) or through `make ws-test`, which runs
+the `build/ws-trace.test.sh` wrapper.
+"""
+import json
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPT = REPO / "skills" / "ws._meta" / "ws-trace.py"
+
+
+def requirements(*criteria):
+    """A requirements.md whose criteria section holds the given lines, as /ws.1-requirements writes it."""
+    body = "\n".join(f"- {c}" for c in criteria)
+    return f"# Feature: demo\n\n## Decisions\n\nNone open.\n\n---\n\n## Context\n\n### Acceptance criteria\n\n{body}\n\n### Out of scope\n\n- Nothing.\n"
+
+
+class Project:
+    """A throwaway git repository with specs and test files."""
+
+    def __init__(self, files):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        for name, text in files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Fixtures write citations as 'CITE:' so this file doesn't cite made-up specs itself.
+            path.write_text(textwrap.dedent(text).replace("CITE:", "AC:"))
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+
+    def run(self, spec):
+        r = subprocess.run([sys.executable, str(SCRIPT), str(self.root / spec)], cwd=self.root, capture_output=True, text=True)
+        return r
+
+    def report(self, spec="specs/demo-spec"):
+        r = self.run(spec)
+        if r.returncode != 0:
+            raise AssertionError(f"exit {r.returncode}: {r.stderr}")
+        return json.loads(r.stdout)
+
+    def close(self):
+        self._tmp.cleanup()
+
+
+def criterion(report, cid):
+    return next(c for c in report["criteria"] if c["id"] == cid)
+
+
+def gaps(report, kind):
+    return [g for g in report["gaps"] if g["kind"] == kind]
+
+
+class ProjectCase(unittest.TestCase):
+    def project(self, files):
+        p = Project(files)
+        self.addCleanup(p.close)
+        return p
+
+
+class Criteria(ProjectCase):
+    """Reading a spec's criteria from requirements.md."""
+
+    def test_each_numbered_criterion_is_listed_with_its_number(self):
+        """AC: traceability AC-1 (criteria start 'AC-n:')
+
+        Boundaries: only the numbers and order; citations are tested separately.
+        """
+        # Arrange: a spec whose criteria are AC-1, AC-2 and AC-3, as /ws.1-requirements writes them
+        # Act: report on the spec
+        # Assert: three criteria, AC-1 to AC-3, in the order written, none removed or demo
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: Given a, then b.", "AC-2: Given c, then d.", "AC-3: Given e, then f.")})
+        r = p.report()
+        self.assertEqual([c["id"] for c in r["criteria"]], ["AC-1", "AC-2", "AC-3"])
+        self.assertFalse(any(c["removed"] or c["demo"] for c in r["criteria"]))
+
+    def test_a_removed_criterion_is_listed_as_removed(self):
+        """AC: traceability AC-1 ('AC-n: (removed) ...' keeps its number)"""
+        # Arrange: a spec where AC-2 was dropped and kept as 'AC-2: (removed) ...'
+        # Act: report on the spec
+        # Assert: AC-2 is listed and marked removed; it is not reported as uncited
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: Given a, then b.", "AC-2: (removed) Given c, then d.")})
+        r = p.report()
+        self.assertTrue(criterion(r, "AC-2")["removed"])
+        self.assertNotIn("AC-2", [g["detail"].get("criterion") for g in gaps(r, "uncited")])
+
+    def test_a_criterion_marked_demo_is_listed_as_demo(self):
+        """AC: traceability AC-1 ('(demo)' marks a criterion no test can prove)"""
+        # Arrange: a spec with 'AC-3 (demo): ...', proven by watching hardware
+        # Act: report on the spec
+        # Assert: AC-3 is marked demo; with no citing test it is still not reported as uncited
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-3 (demo): Given the rig, then the LED blinks.")})
+        r = p.report()
+        self.assertTrue(criterion(r, "AC-3")["demo"])
+        self.assertEqual(gaps(r, "uncited"), [])
+
+    def test_a_number_used_twice_is_reported(self):
+        """Two criteria sharing a number make every citation of it ambiguous."""
+        # Arrange: a spec where a hand edit left two criteria numbered AC-2
+        # Act: report on the spec
+        # Assert: a gap names AC-2 as used twice
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: Given a, then b.", "AC-2: Given c, then d.", "AC-2: Given e, then f.")})
+        r = p.report()
+        self.assertEqual([g["detail"]["criterion"] for g in gaps(r, "duplicate-criterion")], ["AC-2"])
+
+    def test_an_unnumbered_bullet_among_the_criteria_is_reported_not_skipped(self):
+        """Hand edits must surface, never silently drop a criterion."""
+        # Arrange: a criteria section with one bullet written the old way, 'Given ..., then ...'
+        # Act: report on the spec
+        # Assert: a gap quotes that bullet as unparsable; the numbered ones are still listed
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: Given a, then b.", "Given c, then d.")})
+        r = p.report()
+        self.assertEqual([c["id"] for c in r["criteria"]], ["AC-1"])
+        self.assertEqual([g["detail"]["text"] for g in gaps(r, "unparsable")], ["- Given c, then d."])
+
+class Citations(ProjectCase):
+    """Finding tests that cite a criterion."""
+
+    def test_a_citation_in_a_python_test_links_the_test_to_the_criterion(self):
+        """AC: traceability AC-4 (linked through 'AC: <spec> AC-n')"""
+        # Arrange: a spec with AC-1, and a Python test whose comment cites criterion 1 of demo-spec
+        # Act: report on the spec
+        # Assert: AC-1 lists that file and line as a citation, not pending
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: Given a, then b."),
+                          "tests/test_a.py": "def test_a():\n    # CITE: demo-spec AC-1 (b follows a)\n    assert True\n"})
+        r = p.report()
+        self.assertEqual(criterion(r, "AC-1")["citations"], [{"file": "tests/test_a.py", "line": 2, "pending": False}])
+
+    def test_citations_in_c_feature_and_shell_files_are_found_too(self):
+        """AC: traceability AC-4 (any non-Markdown file)"""
+        # Arrange: one citation each in a C test, a .feature scenario comment and a shell test
+        # Act: report on the spec
+        # Assert: all three appear, each under its criterion
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: y", "AC-3: z"),
+                          "test/test_x.c": "/* CITE: demo-spec AC-1 */\nvoid test_x(void) {}\n",
+                          "features/y.feature": "Feature: y\n  Scenario: y\n    # CITE: demo-spec AC-2\n",
+                          "build/z.test.sh": "#!/bin/sh\n# CITE: demo-spec AC-3\n"})
+        r = p.report()
+        self.assertEqual([c["file"] for c in criterion(r, "AC-1")["citations"]], ["test/test_x.c"])
+        self.assertEqual([c["file"] for c in criterion(r, "AC-2")["citations"]], ["features/y.feature"])
+        self.assertEqual([c["file"] for c in criterion(r, "AC-3")["citations"]], ["build/z.test.sh"])
+
+    def test_one_citation_can_name_several_criteria(self):
+        """AC: traceability AC-4 (a test proving two criteria cites both at once)"""
+        # Arrange: a test citing criteria 1 and 3 of demo-spec in one citation
+        # Act: report on the spec
+        # Assert: the same file and line appear under AC-1 and AC-3
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: y", "AC-3: z"),
+                          "tests/test_a.py": "# CITE: demo-spec AC-1, AC-3\ndef test_a(): pass\n"})
+        r = p.report()
+        self.assertEqual(len(criterion(r, "AC-1")["citations"]), 1)
+        self.assertEqual(criterion(r, "AC-2")["citations"], [])
+        self.assertEqual(criterion(r, "AC-3")["citations"], criterion(r, "AC-1")["citations"])
+
+    def test_a_citation_of_another_spec_is_not_linked_to_this_one(self):
+        """AC: traceability AC-4 (another spec's criterion stays unlinked)"""
+        # Arrange: two specs both with AC-1; a test cites only the other spec's AC-1
+        # Act: report on this spec
+        # Assert: this spec's AC-1 has no citations and is reported uncited
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/other-spec/requirements.md": requirements("AC-1: y"),
+                          "tests/test_a.py": "# CITE: other-spec AC-1\ndef test_a(): pass\n"})
+        r = p.report()
+        self.assertEqual(criterion(r, "AC-1")["citations"], [])
+        self.assertEqual([g["detail"]["criterion"] for g in gaps(r, "uncited")], ["AC-1"])
+        self.assertEqual(gaps(r, "unknown-citation"), [])
+
+    def test_old_forms_without_the_spec_name_are_not_linked(self):
+        """AC: traceability AC-4 (no other way of linking: 'AC: R-3', 'AC 2')"""
+        # Arrange: tests citing in the old forms, 'AC: R-1' and '(AC 1)'
+        # Act: report on the spec
+        # Assert: AC-1 has no citations; nothing is guessed from the old forms
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "tests/test_a.py": '"""AC: R-1 (x)"""\ndef test_a(): pass  # (AC 1)\n'})
+        r = p.report()
+        self.assertEqual(criterion(r, "AC-1")["citations"], [])
+
+    def test_files_under_specs_and_markdown_files_are_not_searched(self):
+        """Specs and docs quote citations as examples; they are not tests."""
+        # Arrange: the citation form quoted in the spec's own plan.md and in a README
+        # Act: report on the spec
+        # Assert: neither file appears as a citation
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/plan.txt": "tests cite 'CITE: demo-spec AC-1'\n",
+                          "README.md": "Cite like this: CITE: demo-spec AC-1\n"})
+        r = p.report()
+        self.assertEqual(criterion(r, "AC-1")["citations"], [])
+
+    def test_files_git_does_not_track_are_not_searched(self):
+        """Virtual environments and build output hold copies and vendored code."""
+        # Arrange: a citation in a file git ignores, such as one under .venv/
+        # Act: report on the spec
+        # Assert: that file does not appear
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"), ".gitignore": ".venv/\n"})
+        (p.root / ".venv").mkdir()
+        (p.root / ".venv" / "copy.py").write_text("# CITE: demo-spec AC-1\n")
+        r = p.report()
+        self.assertEqual(criterion(r, "AC-1")["citations"], [])
+
+    def test_a_citation_on_a_pending_test_is_reported_as_pending(self):
+        """An unwritten placeholder proves nothing, even though it cites a criterion."""
+        # Arrange: placeholders as /ws.tdd.idea writes them: a Python test skipped by a decorator
+        #          two lines above its cited description, and a Jest 'test.todo(...)' with the
+        #          citation on the same line
+        # Act: report on the spec
+        # Assert: both citations are marked pending, and each gets a pending-citation gap
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: y"),
+                          "tests/test_a.py": '@unittest.skip("TODO")\ndef test_a(self):\n    """CITE: demo-spec AC-1 (x)"""\n',
+                          "tests/b.test.js": 'test.todo("b holds (CITE: demo-spec AC-2)");\n'})
+        r = p.report()
+        self.assertTrue(criterion(r, "AC-1")["citations"][0]["pending"])
+        self.assertTrue(criterion(r, "AC-2")["citations"][0]["pending"])
+        self.assertEqual(sorted(g["detail"]["criterion"] for g in gaps(r, "pending-citation")), ["AC-1", "AC-2"])
+
+    def test_a_skip_marker_further_up_does_not_make_a_citation_pending(self):
+        """Only markers on the citation's line or up to three lines above count."""
+        # Arrange: a skipped test, then several lines later a real test with a citation
+        # Act: report on the spec
+        # Assert: the real test's citation is not pending
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "tests/test_a.py": '@unittest.skip("TODO")\ndef test_old(self):\n    pass\n\n\ndef test_a(self):\n    """CITE: demo-spec AC-1 (x)"""\n'})
+        r = p.report()
+        self.assertFalse(criterion(r, "AC-1")["citations"][0]["pending"])
+
+    def test_a_spec_moved_to_completed_still_resolves(self):
+        """Closing a spec moves it; citations of it must keep resolving."""
+        # Arrange: a spec under specs/_completed/, and a test citing it by name
+        # Act: report on the completed spec, and on an open spec whose tests cite it
+        # Assert: the citation is linked in the first report and is not unknown in the second
+        p = self.project({"specs/_completed/old-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/requirements.md": requirements("AC-1: y"),
+                          "tests/test_a.py": "# CITE: old-spec AC-1\n# CITE: demo-spec AC-1\n"})
+        self.assertEqual(len(criterion(p.report("specs/_completed/old-spec"), "AC-1")["citations"]), 1)
+        self.assertEqual(gaps(p.report(), "unknown-citation"), [])
+
+    def test_a_specs_directory_linked_from_elsewhere_still_searches_this_project(self):
+        """Specs may live in another repository, linked in as specs/ (as in WhittleSpec itself)."""
+        # Arrange: the spec in a separate directory, linked into the project as specs/, and a
+        #          citing test in the project
+        # Act: report on the spec through the link
+        # Assert: the project's test is found, not the other directory's files
+        p = self.project({"tests/test_a.py": "# CITE: demo-spec AC-1\n"})
+        elsewhere = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x")})
+        (p.root / "specs").symlink_to(elsewhere.root / "specs")
+        r = p.report()
+        self.assertEqual([c["file"] for c in criterion(r, "AC-1")["citations"]], ["tests/test_a.py"])
+
+    def test_a_criterion_nothing_cites_is_reported_as_uncited(self):
+        """The reviewer's main question: what is not proven by any test?"""
+        # Arrange: a spec with AC-1 cited and AC-2 not
+        # Act: report on the spec
+        # Assert: one uncited gap, naming AC-2
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: y"),
+                          "tests/test_a.py": "# CITE: demo-spec AC-1\n"})
+        r = p.report()
+        self.assertEqual([g["detail"]["criterion"] for g in gaps(r, "uncited")], ["AC-2"])
+
+class UnknownCitations(ProjectCase):
+    """Citations naming something that does not exist."""
+
+    def test_a_citation_of_a_missing_criterion_number_is_reported(self):
+        """AC: traceability AC-5 (unknown criterion)"""
+        # Arrange: a spec with AC-1 to AC-3, and a test citing AC-9 of it
+        # Act: report on the spec
+        # Assert: an unknown-citation gap naming the file, line and AC-9
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: y", "AC-3: z"),
+                          "tests/test_a.py": "\n# CITE: demo-spec AC-9\n"})
+        r = p.report()
+        self.assertEqual([g["detail"] for g in gaps(r, "unknown-citation")], [{"file": "tests/test_a.py", "line": 2, "spec": "demo-spec", "criterion": "AC-9"}])
+
+    def test_a_citation_of_a_missing_spec_is_reported(self):
+        """AC: traceability AC-5 (unknown spec)"""
+        # Arrange: a test citing a spec name no directory under specs/ or specs/_completed/ has
+        # Act: report on any spec of the project
+        # Assert: an unknown-citation gap naming the file, line and the missing spec
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "tests/test_a.py": "# CITE: no-such-spec AC-1\n"})
+        r = p.report()
+        self.assertEqual([g["detail"] for g in gaps(r, "unknown-citation")], [{"file": "tests/test_a.py", "line": 1, "spec": "no-such-spec", "criterion": "AC-1"}])
+
+    def test_a_citation_of_a_removed_criterion_is_reported(self):
+        """A test still citing a dropped criterion proves something nobody asked for."""
+        # Arrange: AC-2 marked removed, and a test still citing it
+        # Act: report on the spec
+        # Assert: a gap names the citation of a removed criterion
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: (removed) y"),
+                          "tests/test_a.py": "# CITE: demo-spec AC-2\n"})
+        r = p.report()
+        self.assertEqual([g["detail"]["criterion"] for g in gaps(r, "removed-citation")], ["AC-2"])
+
+class Report(ProjectCase):
+    """The command itself."""
+
+    def test_output_is_json_with_spec_criteria_and_gaps(self):
+        """The contract every reader relies on: the skills, the agent and the diagram status script."""
+        # Arrange: a small spec with one cited criterion
+        # Act: report on the spec
+        # Assert: exit 0; the output parses as JSON with 'spec', 'criteria' and 'gaps', and each
+        #         criterion has id, demo, removed, tasks and citations with file, line and pending
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"), "tests/test_a.py": "# CITE: demo-spec AC-1\n"})
+        r = p.run("specs/demo-spec")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["spec"], "demo-spec")
+        self.assertEqual(set(out), {"spec", "criteria", "gaps"})
+        self.assertEqual(set(out["criteria"][0]), {"id", "text", "demo", "removed", "tasks", "citations"})
+        self.assertEqual(set(out["criteria"][0]["citations"][0]), {"file", "line", "pending"})
+
+    def test_a_directory_without_requirements_fails_with_a_message(self):
+        """A wrong path must fail loudly, not report an empty spec."""
+        # Arrange: a directory with no requirements.md
+        # Act: report on it
+        # Assert: a non-zero exit other than 1 (1 is reserved for the gate) and a message naming the file
+        p = self.project({"specs/empty-spec/seed.md": "# Seed\n"})
+        r = p.run("specs/empty-spec")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("requirements.md", r.stderr)
+
+class Skills(ProjectCase):
+    """The skills write the forms the script reads."""
+
+    def test_the_requirements_template_numbers_criteria(self):
+        """AC: traceability AC-1 (the template writes 'AC-n:')"""
+        # Arrange: the shipped ws.1-requirements and ws.refine skills
+        # Act: read their criteria template and refine instructions
+        # Assert: the template writes 'AC-n:', and both state next-unused numbering, '(removed)' and '(demo)'
+        req = (REPO / "skills" / "ws.1-requirements" / "SKILL.md").read_text()
+        refine = (REPO / "skills" / "ws.refine" / "SKILL.md").read_text()
+        self.assertIn("- AC-1: Given", req)
+        for text in (req, refine):
+            for word in ("next unused number", "(removed)", "(demo)"):
+                self.assertIn(word, text)
+
+    def test_the_test_skills_cite_criteria_with_the_spec_name(self):
+        """AC: traceability AC-4 (the citation form in examples)"""
+        # Arrange: the shipped traceability reference and the test-idea and scenario-outline skills
+        # Act: read their citation examples
+        # Assert: every example uses 'AC: <spec> AC-n'; no old 'AC: R-3' form remains
+        for rel in ("ws.tdd._meta/traceability.md", "ws.tdd.idea/SKILL.md", "ws.bdd.outline/SKILL.md"):
+            text = (REPO / "skills" / rel).read_text()
+            self.assertRegex(text, r"AC: [\w.-]+ AC-\d", rel)
+            self.assertNotRegex(text, r"AC: R-\d", rel)
+
+    def test_the_readme_lists_python_as_optional(self):
+        """Adopters must know what the check needs and what happens without it."""
+        # Arrange: the shipped README
+        # Act: read its requirements section
+        # Assert: it names Python 3 as optional and says the agent judges links itself without it
+        text = (REPO / "README.md").read_text()
+        self.assertRegex(text, r"Python 3[^.]*optional")
+        self.assertIn("ws-trace.py", text)
+
+if __name__ == "__main__":
+    unittest.main()
