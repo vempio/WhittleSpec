@@ -24,7 +24,9 @@ Output ("version": 1):
             state: failing (a citing test failed), passing (one passed, none failed; a demo criterion
             when a finished delivering task records its demo), not run (cited, no result), untested.
             test status: passed, failed, skipped, pending (placeholder), no result, ambiguous.
-  results   {files, written, unmatched [{file, line, name, reason}]}
+  results   {files, written, unmatched [{file, line, name, reason}], stale}
+            stale: null, or {newer [up to ten files], count}: code or test files changed after the
+            oldest results file was written, committed or not (specs and documents don't count)
   unplanned {checked, commits, files {file: ["<commit> <subject>"]}, code, note}
   tasks, neighbours, commit, tests, spec, generated, note
 
@@ -119,6 +121,28 @@ def test_result(cases, name, file):
     if all(s == "skipped" for s in statuses):
         return "skipped", None
     return "passed", None
+
+
+def stale(root, tracked, files):
+    """{newer: [up to ten files], count} for code and test files changed since the oldest results file
+    was written, whether committed or not; None when nothing changed. Specs and documents don't count.
+    A file deleted in the working tree counts when its directory changed since; one deleted in a
+    commit, when the commit is newer."""
+    if not files:
+        return None
+    written = min(f.stat().st_mtime for f in files)
+    counts = lambda f: f.endswith(CODE_EXT + (".feature",)) and not f.startswith("specs/")
+    newer = set()
+    for f in filter(counts, tracked):
+        path = root / f
+        if path.exists():
+            if path.stat().st_mtime > written:
+                newer.add(f)
+        elif not path.parent.exists() or path.parent.stat().st_mtime > written:
+            newer.add(f)
+    log = trace.git(root, "log", f"--since=@{int(written)}", "--diff-filter=D", "--name-only", "--format=") or ""
+    newer |= {f for f in log.split("\n") if f and counts(f) and not (root / f).exists()}
+    return {"newer": sorted(newer)[:10], "count": len(newer)} if newer else None
 
 
 def plan_purposes(spec_dir):
@@ -296,7 +320,8 @@ def status(spec_dir, junit=None):
         "tests": (f"from {', '.join(shown(f, root) for f in files)}" if files else "no test results found"),
         "results": {"files": [shown(f, root) for f in files],
                     "written": datetime.fromtimestamp(written, timezone.utc).isoformat(timespec="seconds") if written else None,
-                    "unmatched": unmatched},
+                    "unmatched": unmatched,
+                    "stale": stale(root, tracked, files)},
         "tasks": [{"n": k, "title": titles.get(k, ""), "done": t["done"], "items": list(t["touches"])} for k, t in delivered.items()],
         "items": items,
         "criteria": criteria,
@@ -337,6 +362,7 @@ def main(argv):
     print(f"{len(st['items'])} items ({sum(i['state'] == 'partial' for i in st['items'].values())} partly built), "
           f"{len(st['criteria'])} criteria ({count('passing')} passing, {count('failing')} failing, {count('not run')} not run, "
           f"{count('untested')} untested), {len(st['results']['unmatched'])} citations without a single result, "
+          + (f"results older than {st['results']['stale']['count']} changed file(s), " if st["results"]["stale"] else "")
           + (f"{len(st['unplanned']['files'])} unplanned files" if st["unplanned"]["checked"] else "unplanned files not checked")
           + f" -> {out}")
 

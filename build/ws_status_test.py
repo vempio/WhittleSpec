@@ -292,6 +292,57 @@ class CriterionResults(Case):
         self.assertEqual(st["items"]["src/a.py"]["state"], "built")
 
 
+class StaleResults(Case):
+    """AC-9: results older than the last change to a code or test file are marked stale."""
+
+    def project_with_results(self):
+        p = self.project({
+            "specs/demo/requirements.md": requirements("AC-1: one"),
+            "src/a.py": "a = 1\n", "src/gone.py": "g = 1\n", "tests/test_x.py": PY_TEST,
+            "out/junit.xml": junit(("tests.test_x", "test_one", "passed")),
+        })
+        old = time.time() - 3600
+        for f in p.root.rglob("*"):
+            if ".git" not in f.parts:
+                os.utime(f, (old - 60, old - 60))  # everything written before the test run...
+        os.utime(p.root / "out/junit.xml", (old, old))  # ...which wrote its results an hour ago
+        return p
+
+    def test_results_are_current_when_nothing_changed_since(self):
+        # AC: diagrams AC-9
+        p = self.project_with_results()
+        self.assertIsNone(p.status("--junit", "out/junit.xml")["results"]["stale"])
+
+    def test_an_edited_code_file_makes_results_stale(self):
+        # AC: diagrams AC-9
+        p = self.project_with_results()
+        (p.root / "src/a.py").write_text("a = 2\n")  # not committed
+        stale = p.status("--junit", "out/junit.xml")["results"]["stale"]
+        self.assertEqual(stale["newer"], ["src/a.py"])
+        self.assertEqual(stale["count"], 1)
+
+    def test_a_committed_change_to_a_test_makes_results_stale(self):
+        # AC: diagrams AC-9
+        p = self.project_with_results()
+        p.commit("Change a test", {"tests/test_x.py": PY_TEST + "\ndef test_two():\n    pass\n"})
+        self.assertEqual(p.status("--junit", "out/junit.xml")["results"]["stale"]["newer"], ["tests/test_x.py"])
+
+    def test_a_deleted_file_makes_results_stale(self):
+        # AC: diagrams AC-9
+        p = self.project_with_results()
+        (p.root / "src/gone.py").unlink()
+        self.assertEqual(p.status("--junit", "out/junit.xml")["results"]["stale"]["newer"], ["src/gone.py"])
+        p.git("rm", "-q", "--cached", "src/gone.py")
+        p.commit("Remove gone")
+        self.assertEqual(p.status("--junit", "out/junit.xml")["results"]["stale"]["newer"], ["src/gone.py"])
+
+    def test_spec_and_document_edits_leave_results_current(self):
+        # AC: diagrams AC-9
+        p = self.project_with_results()
+        p.commit("Edit the spec and a doc", {"specs/demo/requirements.md": requirements("AC-1: one, reworded"), "README.md": "hi\n"})
+        self.assertIsNone(p.status("--junit", "out/junit.xml")["results"]["stale"])
+
+
 class UnplannedFiles(Case):
     """AC-3: files a finished task's commits changed without naming them come from ws-trace.py."""
 
