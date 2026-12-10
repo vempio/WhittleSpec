@@ -460,6 +460,115 @@ class CompletionGate(ProjectCase):
         self.assertIn("9", r.stderr)
 
 
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(root, files, message):
+    """Write files and commit them; returns the commit's identifier."""
+    for name, text in files.items():
+        path = Path(root) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        git(root, "add", name)
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message)
+    return git(root, "rev-parse", "HEAD")
+
+
+def task_entry(n, done, touches, extra=""):
+    box = "x" if done else " "
+    return f"### Task {n} [autonomous]: Task {n}\n\n- [{box}] **Goal**: something\n- **Delivers**: AC-1\n- **Touches**: {touches}\n{extra}\n"
+
+
+class UnplannedFiles(ProjectCase):
+    """Files a finished task's commits changed that its Touches line never named."""
+
+    def history(self):
+        """A project where task 1 ran over two commits: the first also changed an unplanned file."""
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py")})
+        start = commit(p.root, {"README.txt": "base\n"}, "base")
+        commit(p.root, {"src/a.py": "a = 1\n", "src/stray.py": "x = 1\n"}, "first half")
+        tasks = "# Tasks\n\n" + task_entry(1, True, "src/a.py", f"- **Started at**: {start}")
+        commit(p.root, {"src/a.py": "a = 2\n", "specs/demo-spec/tasks.md": tasks}, "second half, task ticked")
+        return p
+
+    def test_a_file_an_earlier_commit_of_the_task_changed_is_reported(self):
+        """AC: traceability AC-6 (every commit from the recorded start to the ticking commit counts)"""
+        # Arrange: task 1 started at the base commit, then two commits; the first also changed
+        #          src/stray.py, which its Touches line doesn't name; the second ticked the task
+        # Act: report on the spec
+        # Assert: one unplanned gap for task 1 naming src/stray.py and the commit "first half";
+        #         src/a.py and the spec's own tasks.md are not reported
+        r = self.history().report()
+        unplanned = gaps(r, "unplanned")
+        self.assertEqual([(g["detail"]["task"], g["detail"]["file"]) for g in unplanned], [(1, "src/stray.py")])
+        self.assertEqual([c["subject"] for c in unplanned[0]["detail"]["commits"]], ["first half"])
+
+    def test_a_task_without_a_recorded_start_is_reported_uncheckable(self):
+        """AC: traceability AC-6 (no recorded start: say it could not be checked, never guess)"""
+        # Arrange: a finished task with no Started at line
+        # Act: report on the spec
+        # Assert: an unplanned-unchecked gap for that task, and no unplanned gap
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x")})
+        commit(p.root, {"specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, True, "src/a.py"), "src/b.py": "b\n"}, "done")
+        r = p.report()
+        self.assertEqual([g["detail"]["task"] for g in gaps(r, "unplanned-unchecked")], [1])
+        self.assertEqual(gaps(r, "unplanned"), [])
+
+    def test_open_tasks_are_not_checked(self):
+        """An open task has no finishing commit yet; that is not a gap."""
+        # Arrange: one open task with a recorded start
+        # Act: report on the spec
+        # Assert: neither unplanned nor unplanned-unchecked gaps
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x")})
+        start = commit(p.root, {"README.txt": "base\n"}, "base")
+        commit(p.root, {"specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py", f"- **Started at**: {start}")}, "started")
+        r = p.report()
+        self.assertEqual(gaps(r, "unplanned") + gaps(r, "unplanned-unchecked"), [])
+
+    def test_directories_and_python_modules_in_touches_count_as_planned(self):
+        """AC: traceability AC-3 (Touches entries: paths, directories ending in '/', dotted modules)"""
+        # Arrange: a task touching 'docs/', the module 'bench.variants' and the file 'Makefile';
+        #          its commits change docs/x.txt, src/bench/variants.py and Makefile
+        # Act: report on the spec
+        # Assert: no unplanned gap
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x")})
+        start = commit(p.root, {"src/bench/__init__.py": "", "README.txt": "base\n"}, "base")
+        tasks = "# Tasks\n\n" + task_entry(1, True, "docs/, bench.variants, Makefile", f"- **Started at**: {start}")
+        commit(p.root, {"docs/x.txt": "x\n", "src/bench/variants.py": "v\n", "Makefile": "all:\n", "specs/demo-spec/tasks.md": tasks}, "done")
+        self.assertEqual(gaps(p.report(), "unplanned"), [])
+
+    def test_spec_and_code_in_separate_repositories_use_the_commit_line(self):
+        """AC: traceability AC-6 (where the task file lives in another repository, the Commit line names the finish)"""
+        # Arrange: specs/ linked in from a second repository; the code repository has a start
+        #          commit and a task commit that also changes an unplanned file; the task names both
+        # Act: report on the spec
+        # Assert: the unplanned file is reported for the task
+        p = self.project({})
+        start = commit(p.root, {"README.txt": "base\n"}, "base")
+        finish = commit(p.root, {"src/a.py": "a\n", "src/stray.py": "s\n"}, "the task's work")
+        specs = self.project({})
+        tasks = "# Tasks\n\n" + task_entry(1, True, "src/a.py", f"- **Started at**: {start}\n- **Commit**: {finish}")
+        commit(specs.root, {"specs/demo-spec/requirements.md": requirements("AC-1: x"), "specs/demo-spec/tasks.md": tasks}, "spec")
+        (p.root / "specs").symlink_to(specs.root / "specs")
+        r = p.report()
+        self.assertEqual([g["detail"]["file"] for g in gaps(r, "unplanned")], ["src/stray.py"])
+
+    def test_separate_repositories_without_a_commit_line_are_uncheckable(self):
+        """AC: traceability AC-6 (the ticking commit lives in the wrong repository; don't use it)"""
+        # Arrange: as above, but the finished task has no Commit line
+        # Act: report on the spec
+        # Assert: an unplanned-unchecked gap for the task
+        p = self.project({})
+        start = commit(p.root, {"README.txt": "base\n"}, "base")
+        specs = self.project({})
+        tasks = "# Tasks\n\n" + task_entry(1, True, "src/a.py", f"- **Started at**: {start}")
+        commit(specs.root, {"specs/demo-spec/requirements.md": requirements("AC-1: x"), "specs/demo-spec/tasks.md": tasks}, "spec")
+        (p.root / "specs").symlink_to(specs.root / "specs")
+        self.assertEqual([g["detail"]["task"] for g in gaps(p.report(), "unplanned-unchecked")], [1])
+
+
 class UnknownCitations(ProjectCase):
     """Citations naming something that does not exist."""
 
@@ -567,9 +676,21 @@ class Skills(ProjectCase):
         run = (REPO / "skills" / "ws.4-run" / "SKILL.md").read_text()
         drafting = (REPO / "skills" / "ws.3-tasks" / "SKILL.md").read_text()
         self.assertIn("--task", run)
-        self.assertLess(run.index("5. Test suite:"), run.index("ws-trace.py"))
+        self.assertLess(run.index("5. Test suite:"), run.index("--task <N>"))
         self.assertIn("Without Python", run)
         self.assertRegex(drafting, r"AC-\d+[^\n]*-- \*\*Demo\*\*")
+
+    def test_the_skills_record_a_tasks_start_and_finish(self):
+        """AC: traceability AC-6 (ws.4-run writes the lines the unplanned check reads)"""
+        # Arrange: the shipped run and task-drafting skills
+        # Act: read the in-progress marking, the completion steps and the Touches template
+        # Assert: run writes 'Started at:' when marking in progress and 'Commit:' for separate
+        #         repositories; the drafting skill states the Touches form
+        run = (REPO / "skills" / "ws.4-run" / "SKILL.md").read_text()
+        drafting = (REPO / "skills" / "ws.3-tasks" / "SKILL.md").read_text()
+        self.assertTrue("**Started at**:" in run, "ws.4-run doesn't write Started at")
+        self.assertTrue("**Commit**:" in run, "ws.4-run doesn't write Commit")
+        self.assertTrue("dotted module" in drafting, "ws.3-tasks doesn't state the Touches form")
 
     def test_the_readme_lists_python_as_optional(self):
         """Adopters must know what the check needs and what happens without it."""

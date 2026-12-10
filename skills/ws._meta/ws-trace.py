@@ -12,8 +12,14 @@ criterion as `AC: <spec> AC-n` (several at once: `AC: <spec> AC-1, AC-3`). Print
    "gaps": [{"kind", "detail"}]}
 
 Gap kinds: uncited, pending-citation, unknown-citation, removed-citation, duplicate-criterion,
-unparsable, undelivered, no-delivers-line, unknown-delivered. A task is its number in tasks.md, or
+unparsable, undelivered, no-delivers-line, unknown-delivered, unplanned, unplanned-unchecked. A task is its number in tasks.md, or
 '<slice> <number>' in tasks-<slice>.md.
+
+Unplanned files: for each finished task, every commit after its `Started at:` commit up to its
+finishing commit (the one that ticked its checkbox, or its `Commit:` line where the task file lives in
+another repository than the code) is read, and files they changed that the task's `Touches:` line
+doesn't name are reported with those commits. Touches entries are comma-separated paths, directories
+ending in '/', or dotted Python modules. Files under specs/ are never unplanned.
 
 With --task N (the completion gate in ws.4-run) the report holds only task N's criteria, plus
 "task": {"id", "blocking": [{"criterion", "reason"}]}. A criterion blocks when no test cites it, when
@@ -76,6 +82,10 @@ def read_criteria(path):
 
 TASK = re.compile(r"^### Task (\d+\w*)\b[^:\n]*:", re.M)
 DELIVERS = re.compile(r"^- \*\*Delivers\*\*:\s*(.*)$", re.M)
+TOUCHES = re.compile(r"^- \*\*Touches\*\*:\s*(.*)$", re.M)
+STARTED = re.compile(r"^- \*\*Started at\*\*:\s*`?([0-9a-f]{7,40})`?", re.M)
+COMMIT = re.compile(r"^- \*\*Commit\*\*:\s*`?([0-9a-f]{7,40})`?", re.M)
+GOAL_DONE = re.compile(r"^- \[x\] \*\*Goal\*\*", re.M)
 ACCEPTANCE = re.compile(r"^- \*\*Acceptance\*\*:[^\n]*\n((?:[ \t]+\S[^\n]*\n?|[ \t]*\n)*)", re.M)
 
 
@@ -115,9 +125,95 @@ def read_tasks(spec_dir):
             n = m.group(1)
             key = (int(n) if n.isdigit() else n) if slice_name is None else f"{slice_name} {n}"
             line = DELIVERS.search(body)
+            touches = TOUCHES.search(body)
+            started, finished = STARTED.search(body), COMMIT.search(body)
             delivered[key] = {"delivers": re.findall(r"AC-\d+", line.group(1)) if line else None,
-                              "demos": demos_recorded(body)}
+                              "demos": demos_recorded(body), "file": f, "number": n,
+                              "done": bool(GOAL_DONE.search(body)),
+                              "touches": [t.strip(" `") for t in touches.group(1).split(",") if t.strip(" `")] if touches else [],
+                              "started": started.group(1) if started else None,
+                              "commit": finished.group(1) if finished else None}
     return delivered
+
+
+def git(cwd, *args):
+    """Output of a git command, or None when git or the repository isn't there."""
+    try:
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def ticking_commit(task_file, number):
+    """The first commit in which the task's Goal checkbox reads [x], in the task file's own repository."""
+    repo = task_file.parent
+    log = git(repo, "log", "--reverse", "--format=%H", "--", task_file.name)
+    for sha in (log or "").split():
+        text = git(repo, "show", f"{sha}:./{task_file.name}")
+        if text is None:
+            continue
+        heads = list(TASK.finditer(text))
+        for i, m in enumerate(heads):
+            if m.group(1) == number:
+                body = text[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+                if GOAL_DONE.search(body):
+                    return sha
+    return None
+
+
+def planned(root, touches):
+    """Paths and directory prefixes a Touches line names; dotted modules resolve to their file."""
+    paths, prefixes = set(), []
+    for entry in touches:
+        if entry.endswith("/"):
+            prefixes.append(entry)
+        elif "/" in entry or (root / entry).exists() or not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+", entry):
+            paths.add(entry)
+        else:
+            parts = entry.split(".")
+            while parts:
+                rel = "/".join(parts)
+                for base in ("", "src/"):
+                    for cand in (f"{base}{rel}.py", f"{base}{rel}/__init__.py"):
+                        if (root / cand).exists() or len(parts) > 1:
+                            paths.add(cand)
+                    if (root / f"{base}{rel}").is_dir():
+                        prefixes.append(f"{base}{rel}/")
+                parts = parts[:-1] if len(parts) > 2 else []
+            paths.add(entry)
+    return paths, prefixes
+
+
+def unplanned_gaps(root, delivered):
+    root_top = (git(root, "rev-parse", "--show-toplevel") or "").strip()
+    gaps = []
+    for key, t in delivered.items():
+        if not t["done"]:
+            continue
+        spec_top = (git(t["file"].parent, "rev-parse", "--show-toplevel") or "").strip()
+        same_repo = bool(root_top) and spec_top == root_top
+        finish = ticking_commit(t["file"], t["number"]) if same_repo else t["commit"]
+        if not t["started"] or not finish:
+            missing = "no recorded start" if not t["started"] else ("no ticking commit found" if same_repo else "no Commit line")
+            gaps.append({"kind": "unplanned-unchecked", "detail": {"task": key, "reason": missing}})
+            continue
+        log = git(root, "log", "--reverse", "--format=%x00%H%x09%s", "--name-only", f"{t['started']}..{finish}")
+        if log is None:
+            gaps.append({"kind": "unplanned-unchecked", "detail": {"task": key, "reason": "commits not found in this repository"}})
+            continue
+        changed = {}
+        for block in log.split("\0")[1:]:
+            head, _, names = block.partition("\n")
+            sha, _, subject = head.partition("\t")
+            for f in names.split("\n"):
+                if f.strip():
+                    changed.setdefault(f.strip(), []).append({"id": sha[:12], "subject": subject})
+        paths, prefixes = planned(root, t["touches"])
+        for f, commits in sorted(changed.items()):
+            if f.startswith("specs/") or f in paths or any(f.startswith(pre) for pre in prefixes):
+                continue
+            gaps.append({"kind": "unplanned", "detail": {"task": key, "file": f, "commits": commits}})
+    return gaps
 
 
 def searched_files(root):
@@ -213,6 +309,7 @@ def main(argv):
         for c in criteria:
             if not c["removed"] and not c["tasks"]:
                 gaps.append({"kind": "undelivered", "detail": {"criterion": c["id"]}})
+        gaps += unplanned_gaps(root, delivered)
 
     for c in criteria:
         if not c["removed"] and not c["demo"] and not any(not x["pending"] for x in c["citations"]):

@@ -77,6 +77,8 @@ For `[checkpoint]`/`[pair]`, add `**Focus**` naming ACs needing scrutiny. Rest i
 - **Touches**: src/order/states.py, src/order/repo.py, src/config/loader.py
 ```
 
+`Touches:` holds comma-separated entries, each a repository path, a directory ending in `/`, or a dotted module (`order.states`); `ws-trace.py` compares it with the files the task's commits changed.
+
 #### Involvement Summary Table
 
 Add at top of task file after Implementation Constraints:
