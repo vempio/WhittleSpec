@@ -110,8 +110,9 @@ def read_criteria(path):
 
 
 TASK = re.compile(r"^### Task (\d+\w*)\b[^:\n]*:", re.M)
-DELIVERS = re.compile(r"^- \*\*Delivers\*\*:\s*(.*)$", re.M)
-TOUCHES = re.compile(r"^- \*\*Touches\*\*:\s*(.*)$", re.M)
+# A field's value runs on over indented continuation lines, as long lines are wrapped.
+DELIVERS = re.compile(r"^- \*\*Delivers\*\*:\s*(.*(?:\n[ \t]+[^\s-].*)*)", re.M)
+TOUCHES = re.compile(r"^- \*\*Touches\*\*:\s*(.*(?:\n[ \t]+[^\s-].*)*)", re.M)
 TOUCH_MARK = re.compile(r"\s*\((new|removed)\)$")  # a Touches entry's kind of change; unmarked = changed
 STARTED = re.compile(r"^- \*\*Started at\*\*:\s*`?([0-9a-f]{7,40})`?", re.M)
 COMMIT = re.compile(r"^- \*\*Commit\*\*:\s*`?([0-9a-f]{7,40})`?", re.M)
@@ -156,7 +157,8 @@ def read_tasks(spec_dir):
             key = (int(n) if n.isdigit() else n) if slice_name is None else f"{slice_name} {n}"
             line = DELIVERS.search(body)
             touches = TOUCHES.search(body)
-            entries = [t.strip(" `") for t in touches.group(1).split(",") if t.strip(" `")] if touches else []
+            touches_line = " ".join(touches.group(1).split()) if touches else ""
+            entries = [t.strip(" `") for t in touches_line.split(",") if t.strip(" `")]
             marks = {TOUCH_MARK.sub("", e).strip(" `"): m.group(1) for e in entries if (m := TOUCH_MARK.search(e))}
             started, finished = STARTED.search(body), COMMIT.search(body)
             delivered[key] = {"delivers": re.findall(r"AC-\d+", line.group(1)) if line else None,
@@ -164,7 +166,7 @@ def read_tasks(spec_dir):
                               "done": bool(GOAL_DONE.search(body)),
                               "touches": [TOUCH_MARK.sub("", e).strip(" `") for e in entries],
                               "touch_marks": marks,
-                              "touches_line": touches.group(1).strip() if touches else "",
+                              "touches_line": touches_line,
                               "started": started.group(1) if started else None,
                               "commit": finished.group(1) if finished else None}
     return delivered
@@ -295,17 +297,27 @@ def searched_files(root):
     return sorted(f for f in files if not f.startswith("specs/") and not f.endswith(".md"))
 
 
+def searchable_text(path):
+    """A file's text, or None when it is too large, unreadable or binary (a NUL byte near its start).
+
+    Recorded artefacts such as git bundles and compressed data contain 'AC:' by chance.
+    """
+    try:
+        if path.stat().st_size > MAX_BYTES:
+            return None
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if b"\0" in data[:8192]:
+        return None
+    return data.decode(errors="ignore")
+
+
 def citations(root):
     """Every citation in the project: (file, line, spec, criterion, pending)."""
     for rel in searched_files(root):
-        path = root / rel
-        try:
-            if path.stat().st_size > MAX_BYTES:
-                continue
-            text = path.read_text(errors="ignore")
-        except OSError:
-            continue
-        if "AC:" not in text:
+        text = searchable_text(root / rel)
+        if text is None or "AC:" not in text:
             continue
         lines = text.splitlines()
         for i, line in enumerate(lines):
@@ -342,14 +354,8 @@ def prose_citations(root):
     """Lines mentioning 'AC:' that are not a numbered citation: (file, line, text)."""
     out = []
     for rel in searched_files(root):
-        path = root / rel
-        try:
-            if path.stat().st_size > MAX_BYTES:
-                continue
-            text = path.read_text(errors="ignore")
-        except OSError:
-            continue
-        if "AC:" not in text:
+        text = searchable_text(root / rel)
+        if text is None or "AC:" not in text:
             continue
         for i, line in enumerate(text.splitlines()):
             if "AC:" in line and not CITATION.search(line):
@@ -362,23 +368,51 @@ def resolve_touches(root, entry, tracked):
 
     A readable line (comma-separated entries without spaces or brackets) is kept as written. A prose
     line yields its backticked names, each resolved to a tracked file by exact path, a tracked
-    directory, or a file name that only one tracked file has; the rest are unresolved, with the
-    files sharing the name as candidates.
+    directory, or else the one tracked file or directory it names from the right (`util.py`,
+    `cards/bme280`, a module `pkg.mod` or a function in it, `pkg.mod.func`); the rest are unresolved,
+    with the files it could name as candidates.
     """
     line = entry["touches_line"]
     if line and all(READABLE_ENTRY.fullmatch(e) for e in entry["touches"]):
         return {"readable": True, "line": line, "paths": entry["touches"], "unresolved": []}
+    dirs = {f.rsplit("/", i)[0] + "/" for f in tracked for i in range(1, f.count("/") + 1)}
     paths, unresolved = [], []
     for name in dict.fromkeys(BACKTICKED.findall(line)):
-        if name in tracked or (name.endswith("/") and any(f.startswith(name) for f in tracked)):
+        if name in tracked or (name.endswith("/") and name in dirs):
             paths.append(name)
             continue
-        candidates = sorted(f for f in tracked if f.rsplit("/", 1)[-1] == name)
+        candidates = named_from_the_right(name, tracked, dirs)
         if len(candidates) == 1:
             paths.append(candidates[0])
         else:
             unresolved.append({"name": name, "candidates": candidates})
     return {"readable": False, "line": line, "paths": paths, "unresolved": unresolved}
+
+
+MODULE = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+")
+
+
+def named_from_the_right(name, tracked, dirs):
+    """Tracked files and directories whose path ends with the name, or with it plus '.py'.
+
+    A dotted name that matches nothing as written is read as a Python module, `pkg.mod` as
+    `pkg/mod.py` or `pkg/mod/`, dropping trailing parts (a function or class in the module) down to
+    two.
+    """
+    def ending(form):
+        form = form.rstrip("/")
+        files = {f for f in tracked if f == form or f.endswith("/" + form) or f == form + ".py"
+                 or f.endswith("/" + form + ".py")}
+        return sorted(files | {d for d in dirs if d == form + "/" or d.endswith("/" + form + "/")})
+    found = ending(name)
+    if found or not MODULE.fullmatch(name):
+        return found
+    parts = name.split(".")
+    for n in range(len(parts), 1, -1):
+        found = ending("/".join(parts[:n]))
+        if found:
+            return found
+    return []
 
 
 def retrofit_task(root, spec, key, entry, tracked):

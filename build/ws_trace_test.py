@@ -771,6 +771,34 @@ class Retrofit(ProjectCase):
         self.assertEqual(touches["unresolved"], [{"name": "discover", "candidates": []}, {"name": "load", "candidates": []},
                                                  {"name": "util.py", "candidates": ["src/one/util.py", "src/two/util.py"]}])
 
+    def test_a_touches_line_wrapped_over_several_lines_is_read_whole(self):
+        """Long Touches lines are wrapped, with the continuation indented under the bullet."""
+        # Arrange: task 1's Touches names src/a.py, then wraps to src/b.py on an indented line
+        # Act: retrofit facts for the spec
+        # Assert: readable, with both entries
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py,\n  src/b.py")})
+        commit(p.root, {"src/a.py": "a\n", "src/b.py": "b\n"}, "base")
+        touches = self.task(self.retrofit(p), 1)["touches"]
+        self.assertEqual((touches["readable"], touches["paths"]), (True, ["src/a.py", "src/b.py"]))
+
+    def test_module_and_partial_path_names_resolve_to_the_one_file_they_name(self):
+        """Prose Touches lines name Python modules, functions in them, and paths shortened from the left."""
+        # Arrange: tracked src/bench/variants.py, src/bench/lifecycle.py, src/ev/blind.py,
+        #          src/ev/cards/bme280.py; the line names `bench.variants`,
+        #          `bench.lifecycle.prepare_workspace`, `blind`, `cards/bme280` and `nothing.here`
+        # Act: retrofit facts for the spec
+        # Assert: the first four resolve to those files; nothing.here stays unresolved
+        names = "`bench.variants`, `bench.lifecycle.prepare_workspace`, `blind`, `cards/bme280`, `nothing.here` (prose)"
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, names)})
+        commit(p.root, {f: "x\n" for f in ("src/bench/variants.py", "src/bench/lifecycle.py", "src/ev/blind.py",
+                                           "src/ev/cards/bme280.py")}, "base")
+        touches = self.task(self.retrofit(p), 1)["touches"]
+        self.assertEqual(touches["paths"], ["src/bench/variants.py", "src/bench/lifecycle.py", "src/ev/blind.py",
+                                            "src/ev/cards/bme280.py"])
+        self.assertEqual(touches["unresolved"], [{"name": "nothing.here", "candidates": []}])
+
     def test_a_readable_touches_line_is_kept_as_written(self):
         """AC: retrofit-traceability AC-7 (only a line ws-trace.py cannot read is rewritten)"""
         # Arrange: task 2's Touches line is already 'src/b.py'
@@ -837,6 +865,18 @@ class Retrofit(ProjectCase):
         cites = self.retrofit(p)["citations"]
         self.assertEqual([(c["file"], c["line"], c["text"]) for c in cites],
                          [("tests/test_x.py", 1, "# proves it (AC: detection keys off config)"), ("tests/test_x.py", 2, "# AC: T1-AC9")])
+
+    def test_binary_files_are_not_searched_for_prose_citations(self):
+        """Recorded artefacts (git bundles, compressed data) contain 'AC:' by chance."""
+        # Arrange: a tracked binary file whose bytes include 'AC:' and a NUL byte
+        # Act: retrofit facts for the spec
+        # Assert: no citation is listed
+        p = self.project({})
+        commit(p.root, {"specs/demo-spec/requirements.md": requirements("AC-1: x")}, "base")
+        (p.root / "runs").mkdir()
+        (p.root / "runs" / "work.bundle").write_bytes(b"PACK\x00\x01junkAC:\x13more")
+        git(p.root, "add", "runs/work.bundle")
+        self.assertEqual(self.retrofit(p)["citations"], [])
 
 
 class Skills(ProjectCase):
