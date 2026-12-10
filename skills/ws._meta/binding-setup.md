@@ -85,6 +85,7 @@ The heading column is what the accessor matches on, and what a hand-written reco
 | `current-behaviour-authority` | `## Current-behaviour authority` | documented default | apply it silently |
 | `discovery-capture` | `## Discovery capture` | documented defaults | apply them silently |
 | `diagram-viewer` | `## Diagram viewer` | no viewer: review in a Markdown preview | apply it silently |
+| `architecture-model` | `## Architecture model` | the project keeps no model; nothing is checked | apply it silently |
 
 ## Per-concept blocks
 
@@ -199,3 +200,26 @@ the agent can draw into and receive comments from. If so: `ws-binding set diagra
 with a sentence beneath on how the agent reaches it and where it reads a diagram's status. Unbound or
 `none`: diagrams are written to the spec's `diagrams.md` and reviewed in a Markdown preview (see
 `ws._meta/diagrams.md` § Review).
+
+### architecture-model
+
+Whether the project keeps a model of its components and the relations between them, which plans
+change and a check compares with the code. Ask only whether it does. If so: `ws-binding set
+architecture-model "<tool>"`, then three lines beneath it: `Model:` the folder holding the model,
+`Code:` the code folders it covers (comma-separated; each is an import root), and `Command:` how to
+run the tool. `ws-arch.py check`, beside the accessor, reads them. Unbound or `none`: no model is
+kept, and nothing compares one with the code.
+
+<!-- WS:EXAMPLE likec4-model -->
+With LikeC4 as the model's tool:
+
+```
+## Architecture model
+Binding: likec4
+Model: context/architecture/
+Code: src/
+Command: npx -y likec4@1.61.1
+```
+
+Pin the version: the check reads LikeC4's JSON output, and a new major version may change it.
+<!-- /WS -->

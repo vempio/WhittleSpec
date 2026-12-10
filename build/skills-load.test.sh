@@ -59,7 +59,7 @@ check_tree "$b1/RenamedClone_skills" "renamed-clone"; rm -rf "$b1"
 # so the disagreement, in either direction, is the failure.
 routing="$SKILLS/ws._meta/SKILL.md"
 # The chapters, once: both the load-line check here and the adapter check (4.) read this list.
-CHAPTERS='shaping executing lifecycle diagrams'
+CHAPTERS='shaping executing lifecycle diagrams architecture'
 for chapter in $CHAPTERS; do
   [ -f "$SKILLS/ws._meta/$chapter.md" ] || bad "routing: chapter $chapter.md missing"
   row="$(grep -F "[\`$chapter.md\`]($chapter.md)" "$routing" || true)"

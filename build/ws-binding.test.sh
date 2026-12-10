@@ -468,6 +468,25 @@ test_get_diagram_viewer_round_trips() {          # diagrams spec: header mapping
   { [ "$absent_rc" -eq 0 ] && [ -z "$absent" ]; } || { fail "absent section must be empty with exit 0, got '$absent' (rc $absent_rc)"; return; }
   pass
 }
+test_get_architecture_model_round_trips() {      # architecture spec: header mapping
+  # Goal: set/get for architecture-model resolves its own '## Architecture model' section,
+  #       and an absent section reads as unbound (no model, nothing checked).
+  proj="$(mktemp -d)"
+  _run "$proj" set architecture-model "likec4"
+  set_rc="$_rc"
+  _run "$proj" get architecture-model
+  got="$_out"; get_rc="$_rc"
+  has_header=no; grep -q '^## Architecture model$' "$proj/WHITTLESPEC.md" 2>/dev/null && has_header=yes
+  printf '## Verification\nBinding: make test\n' > "$proj/WHITTLESPEC.md"
+  _run "$proj" get architecture-model
+  absent="$_out"; absent_rc="$_rc"
+  rm -rf "$proj"
+  [ "$set_rc" -eq 0 ] || { fail "set should succeed, got $set_rc (stderr: $_err)"; return; }
+  [ "$has_header" = yes ] || { fail "set must create a '## Architecture model' section"; return; }
+  { [ "$get_rc" -eq 0 ] && [ "$got" = "likec4" ]; } || { fail "round-trip mismatch, got '$got' (rc $get_rc)"; return; }
+  { [ "$absent_rc" -eq 0 ] && [ -z "$absent" ]; } || { fail "absent section must be empty with exit 0, got '$absent' (rc $absent_rc)"; return; }
+  pass
+}
 test_get_discovery_capture_absent_section_is_the_default() {   # Slice 5: installed base
   # Goal: a project configured before this adapter existed has a WHITTLESPEC.md
   #       with no '## Discovery capture' section. That must read as "use the

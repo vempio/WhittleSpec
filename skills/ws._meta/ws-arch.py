@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Check that a project's architecture model matches its code.
+
+Usage: python3 ws-arch.py check [--json]
+
+Run from the project root. The `## Architecture model` section of WHITTLESPEC.md names the model and
+the code it covers:
+
+    Binding: likec4
+    Model: context/architecture/        the folder holding the model's files
+    Code: src/                          code folders, comma-separated; each is an import root
+    Command: npx -y likec4@1.61.1       how to run LikeC4
+
+The check validates the model (`<Command> validate --json --no-layout <Model>`), exports it
+(`<Command> export json -o <file> <Model>`), reads every Python file under the code folders that git
+tracks or would track, and compares:
+
+  missing    imports between two components the model connects by no `imports` relation, with the
+             importing file, the imported file and the line
+  stale      `imports` relations no file's import backs, or whose ends list no code
+  uncovered  code files no component covers
+
+A component is a model element with `metadata { code [...] }`: files, or folders ending in "/",
+relative to the project root. A file belongs to the component with the most specific entry; two
+components listing the same entry are a model error. An import counts when it resolves to a code
+file: `import a.b` and `from a import b` count a/b.py (or a/b/__init__.py), never the parent package;
+relative imports, imports inside functions and under TYPE_CHECKING count; other modules don't.
+Relations of other kinds (`flow`, ...) are never compared with the code.
+
+Exit: 0 model and code agree, 1 they differ, 2 the model is invalid (LikeC4 errors, or an entry
+claimed twice; nothing compared), 3 not checked (no binding, LikeC4 unavailable). --json prints
+{"state": "agree"|"differ"|"invalid"|"not checked", ...}.
+
+Python 3 standard library only.
+"""
+import ast
+import json
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+class NotChecked(Exception):
+    pass
+
+
+class Invalid(Exception):
+    def __init__(self, errors):
+        self.errors = errors
+
+
+def binding(root):
+    """{Model, Code, Command} from WHITTLESPEC.md's Architecture model section."""
+    record = root / "WHITTLESPEC.md"
+    text = record.read_text() if record.is_file() else ""
+    section = re.search(r"^## Architecture model\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not section:
+        raise NotChecked("no '## Architecture model' section in WHITTLESPEC.md")
+    lines = dict(re.findall(r"^(Binding|Model|Code|Command):\s*(.+?)\s*$", section.group(1), re.M))
+    if lines.get("Binding", "none").strip("`") == "none":
+        raise NotChecked("the architecture model is bound to none")
+    for key in ("Model", "Code", "Command"):
+        if key not in lines:
+            raise NotChecked(f"the Architecture model section has no '{key}:' line")
+    return {"model": lines["Model"].strip("`"), "code": [c.strip(" `") for c in lines["Code"].split(",") if c.strip(" `")],
+            "command": shlex.split(lines["Command"].strip("`"))}
+
+
+def likec4(root, cfg, *args):
+    try:
+        return subprocess.run([*cfg["command"], *args], cwd=root, capture_output=True, text=True, timeout=300)
+    except (FileNotFoundError, PermissionError) as e:
+        raise NotChecked(f"cannot run {' '.join(cfg['command'])}: {e}")
+    except subprocess.TimeoutExpired:
+        raise NotChecked(f"{' '.join(cfg['command'])} did not answer within 300 seconds")
+
+
+def load_model(root, cfg):
+    """The exported model, after LikeC4 has validated it."""
+    r = likec4(root, cfg, "validate", "--json", "--no-layout", cfg["model"])
+    try:
+        verdict = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        raise NotChecked(f"{' '.join(cfg['command'])} validate printed no report (exit {r.returncode}): "
+                         f"{(r.stderr or r.stdout).strip()[-300:]}")
+    if not verdict.get("valid"):
+        raise Invalid([{"message": e.get("message"), "file": e.get("file"), "line": e.get("line")}
+                       for e in verdict.get("errors", [])])
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "model.json"
+        r = likec4(root, cfg, "export", "json", "-o", str(out), cfg["model"])
+        if r.returncode != 0 or not out.is_file():
+            raise NotChecked(f"{' '.join(cfg['command'])} export failed (exit {r.returncode}): "
+                             f"{(r.stderr or r.stdout).strip()[-300:]}")
+        return json.loads(out.read_text())
+
+
+def components(model):
+    """{entry: component id}, every entry a file or a folder ending in '/'."""
+    claims = {}
+    for eid, element in model.get("elements", {}).items():
+        code = (element.get("metadata") or {}).get("code")
+        for entry in [code] if isinstance(code, str) else code or []:
+            entry = entry.strip().lstrip("./") if entry.strip() not in (".", "./") else ""
+            if entry in claims and claims[entry] != eid:
+                raise Invalid([{"message": f"'{entry}' is listed by both {claims[entry]} and {eid}", "file": None,
+                                "line": None}])
+            claims[entry] = eid
+    return claims
+
+
+def owner(path, claims):
+    best = None
+    for entry, eid in claims.items():
+        hit = path == entry or (entry.endswith("/") and path.startswith(entry)) or entry == ""
+        if hit and (best is None or len(entry) > len(best[0])):
+            best = (entry, eid)
+    return best and best[1]
+
+
+def code_files(root, folders):
+    """Python files under the code folders that git tracks or would track."""
+    r = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", *folders],
+                       cwd=root, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise NotChecked(f"git ls-files failed: {r.stderr.strip()}")
+    return sorted({f for f in r.stdout.splitlines() if f.endswith(".py") and (root / f).is_file()})
+
+
+def module_map(files, folders):
+    """{dotted module: file}, each code folder an import root."""
+    modules = {}
+    for f in files:
+        for folder in folders:
+            prefix = folder.rstrip("/") + "/" if folder.strip("./") else ""
+            if f.startswith(prefix):
+                parts = f[len(prefix):-3].split("/")
+                if parts[-1] == "__init__":
+                    parts = parts[:-1]
+                if parts:
+                    modules[".".join(parts)] = f
+                break
+    return modules
+
+
+def imports(root, path, modules):
+    """[(line, imported file)] for every import of `path` that resolves to a code file."""
+    try:
+        tree = ast.parse((root / path).read_text(), filename=path)
+    except (SyntaxError, UnicodeDecodeError, ValueError):
+        return []
+    own = next((m for m, f in modules.items() if f == path), None)
+    package = own if path.endswith("__init__.py") else (own.rpartition(".")[0] if own else "")
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in modules:
+                    found.append((node.lineno, modules[alias.name]))
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = package.split(".") if package else []
+                if node.level - 1 > len(base):
+                    continue
+                base = base[:len(base) - (node.level - 1)]
+                stem = ".".join([*base, node.module] if node.module else base)
+            else:
+                stem = node.module or ""
+            for alias in node.names:
+                target = f"{stem}.{alias.name}" if stem else alias.name
+                if target in modules:
+                    found.append((node.lineno, modules[target]))
+                elif stem in modules:
+                    found.append((node.lineno, modules[stem]))
+    return found
+
+
+def check(root):
+    cfg = binding(root)
+    model = load_model(root, cfg)
+    claims = components(model)
+    files = code_files(root, cfg["code"])
+    modules = module_map(files, cfg["code"])
+    found = {}
+    for f in files:
+        source = owner(f, claims)
+        if not source:
+            continue
+        for line, target_file in imports(root, f, modules):
+            target = owner(target_file, claims)
+            if target and target != source:
+                found.setdefault((source, target), []).append({"file": f, "imports": target_file, "line": line})
+    with_code = set(claims.values())
+    declared, stale = set(), []
+    for r in model.get("relations", {}).values():
+        if r.get("kind") != "imports":
+            continue
+        pair = (r["source"].get("model"), r["target"].get("model"))
+        if pair[0] not in with_code or pair[1] not in with_code:
+            stale.append({"from": pair[0], "to": pair[1], "why": "an end lists no code"})
+        elif pair not in found:
+            stale.append({"from": pair[0], "to": pair[1], "why": "no file imports it"})
+        declared.add(pair)
+    missing = [{"from": s, "to": t, "files": sorted(fs, key=lambda x: (x["file"], x["line"]))}
+               for (s, t), fs in sorted(found.items()) if (s, t) not in declared]
+    uncovered = [f for f in files if not owner(f, claims)]
+    state = "differ" if missing or stale or uncovered else "agree"
+    return {"state": state, "missing": missing, "stale": stale, "uncovered": uncovered,
+            "components": len(with_code), "files": len(files)}
+
+
+def render(report):
+    state = report["state"]
+    if state == "not checked":
+        return f"Architecture model not checked: {report['why']}"
+    if state == "invalid":
+        lines = ["Architecture model invalid; nothing compared:"]
+        lines += [f"  {e.get('file') or ''}{':' + str(e['line']) if e.get('line') else ''} {e['message']}".rstrip()
+                  for e in report["errors"]]
+        return "\n".join(lines)
+    if state == "agree":
+        return f"Model and code agree ({report['components']} components, {report['files']} files)."
+    lines = ["Model and code differ:"]
+    for m in report["missing"]:
+        first = m["files"][0]
+        more = f" and {len(m['files']) - 1} more" if len(m["files"]) > 1 else ""
+        lines.append(f"  {m['from']} imports {m['to']}, which the model doesn't show: "
+                     f"{first['file']}:{first['line']} imports {first['imports']}{more}")
+    for s in report["stale"]:
+        lines.append(f"  the model's {s['from']} -[imports]-> {s['to']} is stale: {s['why']}")
+    for f in report["uncovered"]:
+        lines.append(f"  {f} belongs to no component")
+    return "\n".join(lines)
+
+
+def main(argv):
+    if argv[:1] in (["--help"], ["-h"]):
+        print(__doc__)
+        return 0
+    args = [a for a in argv if a != "--json"]
+    if args[:1] != ["check"] or len(args) != 1:
+        print(__doc__, file=sys.stderr)
+        return 64
+    root = Path.cwd()
+    try:
+        report = check(root)
+    except NotChecked as e:
+        report = {"state": "not checked", "why": str(e)}
+    except Invalid as e:
+        report = {"state": "invalid", "errors": e.errors}
+    print(json.dumps(report, indent=2) if "--json" in argv else render(report))
+    return {"agree": 0, "differ": 1, "invalid": 2, "not checked": 3}[report["state"]]
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
