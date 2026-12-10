@@ -516,6 +516,21 @@ class UnplannedFiles(ProjectCase):
         self.assertEqual([g["detail"]["task"] for g in gaps(r, "unplanned-unchecked")], [1])
         self.assertEqual(gaps(r, "unplanned"), [])
 
+    def test_a_marked_touches_entry_still_names_its_file(self):
+        """AC: diagrams AC-3 (a "(new)" or "(removed)" mark on a Touches entry is not part of the path)"""
+        # Arrange: task 1's Touches line marks src/a.py as new and src/old.py as removed; its commits
+        #          change both
+        # Act: report on the spec
+        # Assert: no unplanned gap
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py (new), src/old.py (removed)"),
+                          "src/old.py": "o\n"})
+        start = commit(p.root, {"README.txt": "base\n"}, "base")
+        git(p.root, "rm", "-q", "src/old.py")
+        tasks = "# Tasks\n\n" + task_entry(1, True, "src/a.py (new), src/old.py (removed)", f"- **Started at**: {start}")
+        commit(p.root, {"src/a.py": "a = 1\n", "specs/demo-spec/tasks.md": tasks}, "task ticked")
+        self.assertEqual(gaps(p.report(), "unplanned"), [])
+
     def test_open_tasks_are_not_checked(self):
         """An open task has no finishing commit yet; that is not a gap."""
         # Arrange: one open task with a recorded start
@@ -710,6 +725,16 @@ class Retrofit(ProjectCase):
         p, _, _ = self.interleaved()
         touches = self.task(self.retrofit(p), 2)["touches"]
         self.assertEqual((touches["readable"], touches["paths"], touches["unresolved"]), (True, ["src/b.py"], []))
+
+    def test_a_touches_line_with_marked_entries_is_readable(self):
+        """AC: retrofit-traceability AC-7 (only a line ws-trace.py cannot read is rewritten)"""
+        # Arrange: an open task whose Touches line marks one entry "(new)"
+        # Act: retrofit facts for the spec
+        # Assert: readable, the mark gone from the paths
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/b.py (new), src/c.py")})
+        touches = self.task(self.retrofit(p), 1)["touches"]
+        self.assertEqual((touches["readable"], touches["paths"]), (True, ["src/b.py", "src/c.py"]))
 
     def test_an_open_task_gets_no_start(self):
         """An open task's start is written when /ws.4-run picks it up, not retrofitted."""

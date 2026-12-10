@@ -111,6 +111,11 @@ skip mid-task, what the completion gate must include. Do not force an aggregate 
 sense. A `Binding:` line naming the main check plus prose naming the others is a truthful record; an
 invented `cd a && x && cd b && y` is not.
 
+If the check writes JUnit XML test results, record where on a `Results:` line beneath the `Binding:`
+line -- a path or a glob from the project root, e.g. `Results: build/test-results/*.xml`. Unlike the
+prose, `ws-status.py` reads this line: it colours a spec's criteria from those results rather than
+running the tests itself. No JUnit output, no line; criteria with tests then show as not run.
+
 ### evidence-profile (a floor, not an instruction)
 
 What a finished task must show varies per task and often per acceptance criterion -- the task

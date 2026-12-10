@@ -74,10 +74,10 @@ For `[checkpoint]`/`[pair]`, add `**Focus**` naming ACs needing scrutiny. Rest i
 - [ ] **Goal**: Orders transition through states and survive restarts
 - **Delivers**: AC-1, AC-2, AC-4
 - **Focus**: AC-1, AC-2 (state transition rules, error semantics)
-- **Touches**: src/order/states.py, src/order/repo.py, src/config/loader.py
+- **Touches**: src/order/states.py (new), src/order/repo.py, src/config/loader.py
 ```
 
-`Touches:` holds comma-separated entries, each a repository path, a directory ending in `/`, or a dotted module (`order.states`); `ws-trace.py` compares it with the files the task's commits changed.
+`Touches:` holds comma-separated entries, each a repository path, a directory ending in `/`, or a dotted module (`order.states`), marked `(new)` when the task creates it or `(removed)` when it deletes it (unmarked: changed); `ws-trace.py` compares it with the files the task's commits changed, and diagrams colour each entry's box by its mark.
 
 #### Involvement Summary Table
 

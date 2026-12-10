@@ -64,9 +64,10 @@ skills are plain files, and [INSTALL.md](INSTALL.md) has a route that copies the
 no shell and no build tool at all. The clone-and-build route additionally wants a POSIX
 shell, `make`, and working symlinks. Git is a convenience, not a requirement.
 
-Python 3 is optional. Only `ws-trace.py` needs it: the check that links each acceptance
-criterion to the tests citing it. Without Python, the agent reads those links itself and
-tells you it did.
+Python 3 is optional. Two scripts need it: `ws-trace.py`, the check that links each
+acceptance criterion to the tests citing it, and `ws-status.py`, which turns that and your
+test results into the state a spec's diagrams are coloured by. Without Python, the agent
+reads those links itself and tells you it did, and diagrams stay uncoloured.
 
 Linux, macOS and WSL are supported and tested.
 

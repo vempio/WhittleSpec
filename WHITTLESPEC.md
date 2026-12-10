@@ -1,7 +1,8 @@
 ## Verification
 Binding: make ws-test
+Results: build/out/junit/*.xml
 
-Runs the six suites under `build/*.test.sh` plus both validators. Both layer-validator classes —
+Runs every suite under `build/*.test.sh` plus both validators; the Python suites also write JUnit results. Both layer-validator classes —
 marker and inventory integrity, and unmarked environment mechanisms — are hard gates at zero.
 Individual suites can be run directly mid-task; the aggregate is what a completion gate requires.
 

@@ -8,3 +8,6 @@ personal
 # above. The corpus lives tracked in WhittleSpec.personal; publication is a
 # deliberate act, never a default.
 specs
+
+# JUnit results the Python test wrappers write; ws-status.py reads them (WHITTLESPEC.md, Results).
+build/out

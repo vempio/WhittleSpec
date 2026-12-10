@@ -19,7 +19,8 @@ Unplanned files: for each finished task, every commit after its `Started at:` co
 finishing commit (the one that ticked its checkbox, or its `Commit:` line where the task file lives in
 another repository than the code) is read, and files they changed that the task's `Touches:` line
 doesn't name are reported with those commits. Touches entries are comma-separated paths, directories
-ending in '/', or dotted Python modules. Files under specs/ are never unplanned.
+ending in '/', or dotted Python modules, each optionally marked "(new)" or "(removed)" (ws-status.py
+reads the mark; matching ignores it). Files under specs/ are never unplanned.
 
 With --task N (the completion gate in ws.4-run) the report holds only task N's criteria, plus
 "task": {"id", "blocking": [{"criterion", "reason"}]}. A criterion blocks when no test cites it, when
@@ -94,6 +95,7 @@ def read_criteria(path):
 TASK = re.compile(r"^### Task (\d+\w*)\b[^:\n]*:", re.M)
 DELIVERS = re.compile(r"^- \*\*Delivers\*\*:\s*(.*)$", re.M)
 TOUCHES = re.compile(r"^- \*\*Touches\*\*:\s*(.*)$", re.M)
+TOUCH_MARK = re.compile(r"\s*\((new|removed)\)$")  # a Touches entry's kind of change; unmarked = changed
 STARTED = re.compile(r"^- \*\*Started at\*\*:\s*`?([0-9a-f]{7,40})`?", re.M)
 COMMIT = re.compile(r"^- \*\*Commit\*\*:\s*`?([0-9a-f]{7,40})`?", re.M)
 GOAL_DONE = re.compile(r"^- \[x\] \*\*Goal\*\*", re.M)
@@ -137,11 +139,14 @@ def read_tasks(spec_dir):
             key = (int(n) if n.isdigit() else n) if slice_name is None else f"{slice_name} {n}"
             line = DELIVERS.search(body)
             touches = TOUCHES.search(body)
+            entries = [t.strip(" `") for t in touches.group(1).split(",") if t.strip(" `")] if touches else []
+            marks = {TOUCH_MARK.sub("", e).strip(" `"): m.group(1) for e in entries if (m := TOUCH_MARK.search(e))}
             started, finished = STARTED.search(body), COMMIT.search(body)
             delivered[key] = {"delivers": re.findall(r"AC-\d+", line.group(1)) if line else None,
                               "demos": demos_recorded(body), "file": f, "number": n,
                               "done": bool(GOAL_DONE.search(body)),
-                              "touches": [t.strip(" `") for t in touches.group(1).split(",") if t.strip(" `")] if touches else [],
+                              "touches": [TOUCH_MARK.sub("", e).strip(" `") for e in entries],
+                              "touch_marks": marks,
                               "touches_line": touches.group(1).strip() if touches else "",
                               "started": started.group(1) if started else None,
                               "commit": finished.group(1) if finished else None}
