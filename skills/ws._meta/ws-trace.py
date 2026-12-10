@@ -70,15 +70,30 @@ def project_root(spec_dir):
     fail(f"{spec_dir} is not inside a specs/ directory")
 
 
-def read_criteria(path):
-    """Criteria from the Acceptance criteria section, plus gaps for lines that don't parse."""
-    criteria, gaps, inside = [], [], False
+def criteria_section(path):
+    """The bullet lines of the Acceptance criteria section, in order.
+
+    The section runs from its heading to the next heading of the same or a higher level; subheadings
+    inside it (a long section grouped by theme) don't end it.
+    """
+    out, level = [], None
     for line in path.read_text().splitlines():
         if line.startswith("#"):
-            inside = line.lstrip("#").strip().lower().startswith("acceptance criteria")
+            depth = len(line) - len(line.lstrip("#"))
+            if line.lstrip("#").strip().lower().startswith("acceptance criteria"):
+                level = depth
+            elif level is not None and depth <= level:
+                level = None
             continue
-        if not inside or not line.startswith("- "):
-            continue
+        if level is not None and line.startswith("- "):
+            out.append(line)
+    return out
+
+
+def read_criteria(path):
+    """Criteria from the Acceptance criteria section, plus gaps for lines that don't parse."""
+    criteria, gaps = [], []
+    for line in criteria_section(path):
         m = CRITERION.match(line)
         if not m:
             gaps.append({"kind": "unparsable", "detail": {"file": str(path.name), "text": line}})
@@ -316,14 +331,10 @@ BACKTICKED = re.compile(r"`([^`]+)`")
 
 def list_criteria(path):
     """Every line of the Acceptance criteria section, in order, with its number or None when it has none."""
-    out, inside = [], False
-    for line in path.read_text().splitlines():
-        if line.startswith("#"):
-            inside = line.lstrip("#").strip().lower().startswith("acceptance criteria")
-            continue
-        if inside and line.startswith("- "):
-            m = CRITERION.match(line)
-            out.append({"id": m.group(1), "text": m.group(3)} if m else {"id": None, "text": line[2:].strip()})
+    out = []
+    for line in criteria_section(path):
+        m = CRITERION.match(line)
+        out.append({"id": m.group(1), "text": m.group(3)} if m else {"id": None, "text": line[2:].strip()})
     return out
 
 

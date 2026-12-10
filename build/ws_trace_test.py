@@ -92,6 +92,21 @@ class Criteria(ProjectCase):
         self.assertEqual([c["id"] for c in r["criteria"]], ["AC-1", "AC-2", "AC-3"])
         self.assertFalse(any(c["removed"] or c["demo"] for c in r["criteria"]))
 
+    def test_criteria_under_subheadings_of_the_criteria_section_are_listed(self):
+        """A long criteria section is often grouped under its own subheadings; they don't end it."""
+        # Arrange: '## Acceptance criteria' holding AC-1, then '### Reporting' holding AC-2,
+        #          then the sibling '## Out of scope' holding a bullet
+        # Act: report on the spec, and list its criteria for a retrofit
+        # Assert: AC-1 and AC-2 both times; the out-of-scope bullet is neither listed nor unparsable
+        text = ("# Feature: demo\n\n## Acceptance criteria\n\n- AC-1: Given a, then b.\n\n"
+                "### Reporting\n\n- AC-2: Given c, then d.\n\n## Out of scope\n\n- Nothing.\n")
+        p = self.project({"specs/demo-spec/requirements.md": text})
+        r = p.report()
+        self.assertEqual([c["id"] for c in r["criteria"]], ["AC-1", "AC-2"])
+        self.assertEqual(gaps(r, "unparsable"), [])
+        listed = json.loads(p.run("specs/demo-spec", "--retrofit").stdout)["retrofit"]["criteria"]
+        self.assertEqual([c["id"] for c in listed], ["AC-1", "AC-2"])
+
     def test_a_removed_criterion_is_listed_as_removed(self):
         """AC: traceability AC-1 ('AC-n: (removed) ...' keeps its number)"""
         # Arrange: a spec where AC-2 was dropped and kept as 'AC-2: (removed) ...'
