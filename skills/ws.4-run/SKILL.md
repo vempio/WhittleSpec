@@ -54,6 +54,7 @@ Completed work must be persisted (see `ws._meta/executing.md` § Durability). **
 <!-- WS:IF-CONFIGURED durability -->
 - **empty / unbound** (get returns nothing — a record written by hand with no Durability section) → the git default: `git status --porcelain` is the persistence-state check, persist by committing. (No `WHITTLESPEC.md` at all is already caught at §1a.)
 - **git (explicit)** → same as the default.
+- **git, either way** → every commit made for a task ends its message body with a trailer line `Task: <spec> <task>`: the spec's directory name and the task's number (`<slice> <number>` in a multi-slice spec), e.g. `Task: order-import 3`. Parallel sessions commit to one branch, so a task's commits interleave with others'; the trailer is how `ws-trace.py` tells the task's own commits from theirs.
 - **a non-git binding** → drive it by the persistence how-to recorded with the binding at setup (see `ws._meta/executing.md` § Durability); do not substitute git for it.
 - **timing = per-slice / boundary** → do not nag to persist each task; check persistence at the declared boundary instead.
 <!-- /WS -->
@@ -68,7 +69,7 @@ Ask: "Which task number?" (or confirm if provided). **Parallel awareness**: Afte
 ### 3. Enforce Constraints
 Extract "Implementation Constraints" from task file. State clearly: "Implementing Task [N]: [Name]" / "Involvement: [autonomous / checkpoint / pair]" / "Constraints: [summary]" / "Goal: [Acceptance Criteria]" / For checkpoint/pair: "Focus: [which ACs need scrutiny]"
 
-**Mark in-flight**: Update task file `[ ]` to `[~]` (or `[~:hint]` with session identifier), and add `- **Started at**: <commit>` under the Goal: the code repository's current commit, as the durability mechanism (§1c) names it. Every commit after it up to the task's finishing commit counts as the task's work, so incremental commits are checked against its `Touches:` line too (`ws-trace.py` reports files they changed that the line omits). **Conflict check**: If task already `[~]`, warn: "Task N already in-flight. Another session may be working on it. Proceed anyway?" Do not continue without explicit confirmation. **Skeleton marker check**: If walking skeleton task, scan `plan.md` / `umbrella-plan.md` for `[VERIFY IN WALKING SKELETON]` markers relevant to this task's scope. Include in acceptance criteria.
+**Mark in-flight**: Update task file `[ ]` to `[~]` (or `[~:hint]` with session identifier), and add `- **Started at**: <commit>` under the Goal: the code repository's current commit, as the durability mechanism (§1c) names it. The task's own commits after it up to its finishing commit (those carrying its `Task:` trailer, §1c) count as its work, so incremental commits are checked against its `Touches:` line too (`ws-trace.py` reports files they changed that the line omits). **Conflict check**: If task already `[~]`, warn: "Task N already in-flight. Another session may be working on it. Proceed anyway?" Do not continue without explicit confirmation. **Skeleton marker check**: If walking skeleton task, scan `plan.md` / `umbrella-plan.md` for `[VERIFY IN WALKING SKELETON]` markers relevant to this task's scope. Include in acceptance criteria.
 
 ### 4. Implementation Loop
 Adapts to task's involvement level from `[autonomous]`, `[checkpoint]`, or `[pair]` tag and `**Focus**` line.

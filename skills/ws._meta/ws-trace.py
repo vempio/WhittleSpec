@@ -15,10 +15,13 @@ Gap kinds: uncited, pending-citation, unknown-citation, removed-citation, duplic
 unparsable, undelivered, no-delivers-line, unknown-delivered, unplanned, unplanned-unchecked. A task is its number in tasks.md, or
 '<slice> <number>' in tasks-<slice>.md.
 
-Unplanned files: for each finished task, every commit after its `Started at:` commit up to its
+Unplanned files: for each finished task, the commits after its `Started at:` commit up to its
 finishing commit (the one that ticked its checkbox, or its `Commit:` line where the task file lives in
-another repository than the code) is read, and files they changed that the task's `Touches:` line
-doesn't name are reported with those commits. Touches entries are comma-separated paths, directories
+another repository than the code) are read, and files they changed that the task's `Touches:` line
+doesn't name are reported with those commits. Only the task's own commits count, because parallel
+sessions interleave on one branch: those whose message ends in a `Task: <spec> <task>` trailer naming
+it, or, where no commit in the range carries one (history from before the trailer), those that changed
+a file the task names outside specs/. Touches entries are comma-separated paths, directories
 ending in '/', or dotted Python modules, each optionally marked "(new)" or "(removed)" (ws-status.py
 reads the mark; matching ignores it). Files under specs/ are never unplanned.
 
@@ -35,9 +38,8 @@ With --retrofit (/ws.refine bringing a spec with finished work under traceabilit
 "first_own_commit", "finish", "unplanned_commits": [{"id", "subject", "files"}], "note"}]}. A Touches
 line that isn't comma-separated entries yields its backticked names, each resolved to a tracked file
 by exact path or by a file name only one tracked file has. A finished task's start is its Started at
-line, else the parent of the first commit, after the one that created the task file, that changed a
-resolved path outside specs/; its unplanned commits are those up to the ticking commit that changed
-other files. These are facts and proposals; which criterion a test proves is the agent's judgement.
+line, else the parent of its first own commit (by the rule above) after the one that created the task
+file; its unplanned commits are its own commits up to the ticking commit that changed other files. These are facts and proposals; which criterion a test proves is the agent's judgement.
 
 Python 3 standard library only. It reads files and git's list of tracked files; it never runs tests.
 """
@@ -201,7 +203,7 @@ def planned(root, touches):
     return paths, prefixes
 
 
-def unplanned_gaps(root, delivered):
+def unplanned_gaps(root, delivered, spec):
     root_top = (git(root, "rev-parse", "--show-toplevel") or "").strip()
     gaps = []
     for key, t in delivered.items():
@@ -218,11 +220,11 @@ def unplanned_gaps(root, delivered):
         if log is None:
             gaps.append({"kind": "unplanned-unchecked", "detail": {"task": key, "reason": "commits not found in this repository"}})
             continue
+        paths, prefixes = planned(root, t["touches"])
         changed = {}
-        for sha, subject, files in log:
+        for sha, subject, files, _ in task_commits(log, spec, key, paths, prefixes):
             for f in files:
                 changed.setdefault(f, []).append({"id": sha[:12], "subject": subject})
-        paths, prefixes = planned(root, t["touches"])
         for f, commits in sorted(changed.items()):
             if not is_planned(f, paths, prefixes):
                 gaps.append({"kind": "unplanned", "detail": {"task": key, "file": f, "commits": commits}})
@@ -230,16 +232,35 @@ def unplanned_gaps(root, delivered):
 
 
 def commits_between(root, start, finish):
-    """[(sha, subject, [changed files])] after start up to finish, oldest first; None when git can't list them."""
-    log = git(root, "log", "--reverse", "--format=%x00%H%x09%s", "--name-only", f"{start}..{finish}")
+    """[(sha, subject, [changed files], [Task trailer values])] after start up to finish, oldest first.
+
+    None when git can't list them.
+    """
+    log = git(root, "log", "--reverse", "--format=%x00%H%x09%s%x09%(trailers:key=Task,valueonly,separator=%x1f)",
+              "--name-only", f"{start}..{finish}")
     if log is None:
         return None
     out = []
     for block in log.split("\0")[1:]:
         head, _, names = block.partition("\n")
-        sha, _, subject = head.partition("\t")
-        out.append((sha, subject, [f.strip() for f in names.split("\n") if f.strip()]))
+        sha, subject, trailers = head.split("\t", 2)
+        out.append((sha, subject, [f.strip() for f in names.split("\n") if f.strip()],
+                    [v.strip() for v in trailers.split("\x1f") if v.strip()]))
     return out
+
+
+def task_commits(log, spec, key, paths, prefixes):
+    """The commits in a range that are the task's own work.
+
+    Commits whose 'Task:' trailer names this spec and task, when any in the range does. Without such
+    trailers (history from before them), every commit that changed a file the task names outside specs/;
+    a commit that changed none of them is taken for other work.
+    """
+    tag = f"{spec} {key}"
+    tagged = [c for c in log if tag in c[3]]
+    if tagged:
+        return tagged
+    return [c for c in log if any(not f.startswith("specs/") and is_planned(f, paths, prefixes) for f in c[2])]
 
 
 def is_planned(f, paths, prefixes):
@@ -349,7 +370,7 @@ def resolve_touches(root, entry, tracked):
     return {"readable": False, "line": line, "paths": paths, "unresolved": unresolved}
 
 
-def retrofit_task(root, key, entry, tracked):
+def retrofit_task(root, spec, key, entry, tracked):
     """What a task needs written: resolved Touches paths, and for a finished task its start and finish."""
     touches = resolve_touches(root, entry, tracked)
     facts = {"task": key, "done": entry["done"], "delivers": entry["delivers"], "touches": touches,
@@ -368,19 +389,19 @@ def retrofit_task(root, key, entry, tracked):
         return facts
     facts["finish"] = finish
     paths, prefixes = planned(root, touches["paths"])
-    own = lambda f: not f.startswith("specs/") and is_planned(f, paths, prefixes)
     if entry["started"]:
         facts.update(start=entry["started"], start_recorded=True)
     else:
         created = (git(entry["file"].parent, "log", "--diff-filter=A", "--format=%H", "--", entry["file"].name) or "").split()
         log = commits_between(root, created[-1], finish) if created else None
-        first = next(((sha, subject) for sha, subject, files in log or [] if any(own(f) for f in files)), None)
+        mine = task_commits(log or [], spec, key, paths, prefixes)
+        first = (mine[0][0], mine[0][1]) if mine else None
         if first is None:
             facts["note"] = "no commit after the task file was created changed a file its Touches line names"
             return facts
         facts["first_own_commit"] = {"id": first[0][:12], "subject": first[1]}
         facts["start"] = (git(root, "rev-parse", f"{first[0]}^") or "").strip() or None
-    for sha, subject, files in commits_between(root, facts["start"], finish) or []:
+    for sha, subject, files, _ in task_commits(commits_between(root, facts["start"], finish) or [], spec, key, paths, prefixes):
         stray = [f for f in files if not is_planned(f, paths, prefixes)]
         if stray:
             facts["unplanned_commits"].append({"id": sha[:12], "subject": subject, "files": stray})
@@ -393,7 +414,7 @@ def retrofit(spec_dir, root):
     delivered = read_tasks(spec_dir) or {}
     return {"criteria": list_criteria(spec_dir / "requirements.md"),
             "citations": prose_citations(root),
-            "tasks": [retrofit_task(root, key, entry, tracked) for key, entry in delivered.items()]}
+            "tasks": [retrofit_task(root, spec_dir.name, key, entry, tracked) for key, entry in delivered.items()]}
 
 
 def main(argv):
@@ -450,7 +471,7 @@ def main(argv):
         for c in criteria:
             if not c["removed"] and not c["tasks"]:
                 gaps.append({"kind": "undelivered", "detail": {"criterion": c["id"]}})
-        gaps += unplanned_gaps(root, delivered)
+        gaps += unplanned_gaps(root, delivered, name)
 
     for c in criteria:
         if not c["removed"] and not c["demo"] and not any(not x["pending"] for x in c["citations"]):

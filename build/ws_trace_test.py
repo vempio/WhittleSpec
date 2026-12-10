@@ -542,6 +542,42 @@ class UnplannedFiles(ProjectCase):
         r = p.report()
         self.assertEqual(gaps(r, "unplanned") + gaps(r, "unplanned-unchecked"), [])
 
+    def interleaved(self, trailers):
+        """Task 1 (Touches src/a.py) started at base; three commits land before it is ticked.
+
+        Its own commit changes src/a.py and src/stray.py; another task's commit changes src/a.py and
+        src/theirs.py; a commit with no trailer changes only src/unrelated.py. With trailers, task 1's
+        commits end in 'Task: demo-spec 1' and the other's in 'Task: other-spec 2'.
+        """
+        own, theirs = ("\n\nTask: demo-spec 1", "\n\nTask: other-spec 2") if trailers else ("", "")
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py")})
+        start = commit(p.root, {"README.txt": "base\n"}, "base")
+        commit(p.root, {"src/a.py": "a = 1\n", "src/stray.py": "x\n"}, "task 1 work" + own)
+        commit(p.root, {"src/a.py": "a = 2\n", "src/theirs.py": "t\n"}, "other task's work" + theirs)
+        commit(p.root, {"src/unrelated.py": "u\n"}, "untracked work")
+        tasks = "# Tasks\n\n" + task_entry(1, True, "src/a.py", f"- **Started at**: {start}")
+        commit(p.root, {"specs/demo-spec/tasks.md": tasks}, "task 1 ticked" + own)
+        return p
+
+    def test_with_task_trailers_only_the_tasks_own_commits_count(self):
+        """Commits carry 'Task: <spec> <task>' so parallel sessions on one branch don't leak into each other's checks."""
+        # Arrange: interleaved history with trailers
+        # Act: report on the spec
+        # Assert: the only unplanned file is src/stray.py from task 1's own commit; the other task's
+        #         src/theirs.py and the untrailered src/unrelated.py are not reported
+        r = self.interleaved(trailers=True).report()
+        self.assertEqual([g["detail"]["file"] for g in gaps(r, "unplanned")], ["src/stray.py"])
+
+    def test_without_trailers_a_commit_counts_when_it_changed_a_named_file(self):
+        """Fallback for history without trailers: a commit that changed none of the task's files is other work."""
+        # Arrange: the same interleaved history without trailers
+        # Act: report on the spec
+        # Assert: src/stray.py and src/theirs.py are reported (their commits changed src/a.py);
+        #         src/unrelated.py is not (its commit changed no file task 1 names)
+        r = self.interleaved(trailers=False).report()
+        self.assertEqual(sorted(g["detail"]["file"] for g in gaps(r, "unplanned")), ["src/stray.py", "src/theirs.py"])
+
     def test_directories_and_python_modules_in_touches_count_as_planned(self):
         """AC: traceability AC-3 (Touches entries: paths, directories ending in '/', dotted modules)"""
         # Arrange: a task touching 'docs/', the module 'bench.variants' and the file 'Makefile';
@@ -666,6 +702,7 @@ class Retrofit(ProjectCase):
         before = commit(p.root, {"docs/other.txt": "other\n"}, "other spec, before task 1")
         commit(p.root, {"src/pkg/a.py": "a = 1\n"}, "task 1, first half")
         commit(p.root, {"src/other.py": "o = 1\n"}, "other spec, during task 1")
+        commit(p.root, {"README.md": "other\n", "src/shared.py": "s = 1\n"}, "other spec, on a shared file")
         tasks = "# Tasks\n\n" + task_entry(1, True, PROSE_TOUCHES) + task_entry(2, False, "src/b.py")
         ticked = commit(p.root, {"src/pkg/a.py": "a = 2\n", "specs/demo-spec/tasks.md": tasks}, "task 1, ticked")
         return p, before, ticked
@@ -695,13 +732,15 @@ class Retrofit(ProjectCase):
         self.assertEqual(t["first_own_commit"]["subject"], "task 1, first half")
 
     def test_commits_changing_unnamed_files_inside_a_finished_tasks_range_are_listed(self):
-        """AC: retrofit-traceability AC-3 (commits from other work in the range, with the files the unplanned check will report)"""
-        # Arrange: another spec's commit changed src/other.py between task 1's two commits
+        """AC: retrofit-traceability AC-3 (commits in the range the unplanned check will report, with their files)"""
+        # Arrange: between task 1's commits, one other-spec commit changed only src/other.py, another
+        #          changed README.md (which task 1 names) and src/shared.py; no commit has a Task trailer
         # Act: retrofit facts for the spec
-        # Assert: exactly that commit is listed, with src/other.py
+        # Assert: only the commit on the shared file is listed, with src/shared.py; the one that changed
+        #         no named file is not the task's (the fallback without trailers)
         p, _, _ = self.interleaved()
         other = self.task(self.retrofit(p), 1)["unplanned_commits"]
-        self.assertEqual([(c["subject"], c["files"]) for c in other], [("other spec, during task 1", ["src/other.py"])])
+        self.assertEqual([(c["subject"], c["files"]) for c in other], [("other spec, on a shared file", ["src/shared.py"])])
 
     def test_a_prose_touches_line_is_resolved_to_repository_paths(self):
         """AC: retrofit-traceability AC-7 (names in a prose Touches line become paths; the rest is listed unresolved)"""
@@ -735,6 +774,21 @@ class Retrofit(ProjectCase):
                           "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/b.py (new), src/c.py")})
         touches = self.task(self.retrofit(p), 1)["touches"]
         self.assertEqual((touches["readable"], touches["paths"]), (True, ["src/b.py", "src/c.py"]))
+
+    def test_with_task_trailers_the_start_is_before_the_first_commit_naming_the_task(self):
+        """AC: retrofit-traceability AC-1 (a Task trailer settles the start; another session's commit on a named file doesn't)"""
+        # Arrange: after the task file is created, another session's untrailered commit changes src/a.py,
+        #          then task 1's first commit carrying 'Task: demo-spec 1'
+        # Act: retrofit facts for the spec
+        # Assert: the start is the other session's commit, the parent of task 1's first trailered commit
+        p = self.project({})
+        commit(p.root, {"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                        "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py")}, "spec drafted")
+        before = commit(p.root, {"src/a.py": "theirs\n"}, "another session")
+        commit(p.root, {"src/a.py": "mine\n"}, "task 1 work\n\nTask: demo-spec 1")
+        commit(p.root, {"specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, True, "src/a.py")}, "ticked\n\nTask: demo-spec 1")
+        t = self.task(self.retrofit(p), 1)
+        self.assertEqual((t["start"], t["first_own_commit"]["subject"]), (before, "task 1 work"))
 
     def test_an_open_task_gets_no_start(self):
         """An open task's start is written when /ws.4-run picks it up, not retrofitted."""
@@ -842,6 +896,14 @@ class Skills(ProjectCase):
         for phrase in ("--retrofit", "without asking first", "is not written", "context/retrofit-record.md",
                        "Started at", "citations of other specs stay as they are", "verification binding"):
             self.assertIn(phrase, refine)
+
+    def test_the_run_skill_marks_each_task_commit_with_a_trailer(self):
+        """The unplanned check tells a task's commits from parallel sessions' by this trailer."""
+        # Arrange: the shipped run skill
+        # Act: read its durability block
+        # Assert: it prescribes the 'Task: <spec> <task>' trailer for every commit made for a task
+        run = (REPO / "skills" / "ws.4-run" / "SKILL.md").read_text()
+        self.assertIn("ends its message body with a trailer line `Task: <spec> <task>`", run)
 
     def test_the_readme_lists_python_as_optional(self):
         """Adopters must know what the check needs and what happens without it."""
