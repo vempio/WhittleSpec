@@ -47,8 +47,8 @@ class Project:
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
 
-    def run(self, spec):
-        r = subprocess.run([sys.executable, str(SCRIPT), str(self.root / spec)], cwd=self.root, capture_output=True, text=True)
+    def run(self, spec, *args):
+        r = subprocess.run([sys.executable, str(SCRIPT), str(self.root / spec), *args], cwd=self.root, capture_output=True, text=True)
         return r
 
     def report(self, spec="specs/demo-spec"):
@@ -334,6 +334,132 @@ class Delivery(ProjectCase):
         self.assertEqual(criterion(r, "AC-1")["tasks"], [])
 
 
+GATE_TASKS = """# Tasks: demo
+
+### Task 1 [pair]: Cited
+
+- [x] **Goal**: something
+- **Delivers**: AC-1
+- **Acceptance**:
+  1. AC-1 holds -- **Demo**: run it, see it
+
+### Task 2 [checkpoint]: Shown on the rig
+
+- [ ] **Goal**: something
+- **Delivers**: AC-2, AC-1
+- **Acceptance**:
+  1. AC-2: variants report their verdicts on the rig
+     -- **Demo**: on rig trio 2, run `bench cell variants`; the serial log shows each verdict
+
+### Task 3 [autonomous]: Demo not written down
+
+- [ ] **Goal**: something
+- **Delivers**: AC-2
+- **Acceptance**:
+  1. The board does it -- **Demo**: flash it, watch
+
+### Task 4 [autonomous]: Demo left empty
+
+- [ ] **Goal**: something
+- **Delivers**: AC-2
+- **Acceptance**:
+  1. AC-2 on the rig -- **Demo**:
+
+### Task 5 [autonomous]: Not tested yet
+
+- [ ] **Goal**: something
+- **Delivers**: AC-3
+
+### Task 6 [autonomous]: No Delivers line
+
+- [ ] **Goal**: something
+"""
+
+
+class CompletionGate(ProjectCase):
+    """`--task N`: whether task N may be marked complete."""
+
+    def gate_project(self, test_file="# CITE: demo-spec AC-1\ndef test_a(): pass\n"):
+        return self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2 (demo): the rig shows it", "AC-3: z"),
+                             "specs/demo-spec/tasks.md": GATE_TASKS,
+                             "tests/test_a.py": test_file})
+
+    def test_a_task_whose_criteria_are_cited_may_complete(self):
+        """AC: traceability AC-7 (a criterion with a passing citing test does not block)"""
+        # Arrange: task 1 delivers AC-1, which a real test cites
+        # Act: ask the gate about task 1
+        # Assert: exit 0, nothing blocking, and the report holds only AC-1
+        r = self.gate_project().run("specs/demo-spec", "--task", "1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["task"], {"id": 1, "blocking": []})
+        self.assertEqual([c["id"] for c in out["criteria"]], ["AC-1"])
+
+    def test_a_criterion_without_a_citing_test_blocks(self):
+        """AC: traceability AC-7 (refused while a delivered criterion has no citing test)"""
+        # Arrange: task 5 delivers AC-3, which nothing cites
+        # Act: ask the gate about task 5
+        # Assert: exit 1, and the blocking list names AC-3 and why
+        r = self.gate_project().run("specs/demo-spec", "--task", "5")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["task"]["blocking"], [{"criterion": "AC-3", "reason": "no citing test"}])
+
+    def test_a_citation_on_a_placeholder_test_blocks(self):
+        """AC: traceability AC-7 (a pending citation is not a passing test)"""
+        # Arrange: the only test citing AC-1 is still a skipped placeholder
+        # Act: ask the gate about task 1
+        # Assert: exit 1, AC-1 blocks because its only citing test is a placeholder
+        p = self.gate_project('@unittest.skip("TODO")\ndef test_a(self):\n    """CITE: demo-spec AC-1"""\n')
+        r = p.run("specs/demo-spec", "--task", "1")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["task"]["blocking"], [{"criterion": "AC-1", "reason": "only placeholder tests cite it"}])
+
+    def test_a_demo_criterion_with_its_demo_written_down_does_not_block(self):
+        """AC: traceability AC-7 (a demo criterion passes on the task's recorded demo)"""
+        # Arrange: task 2 delivers AC-2, a demo criterion, and an acceptance item names AC-2 with a
+        #          filled-in demo; it also delivers AC-1, cited by a test an earlier task wrote
+        # Act: ask the gate about task 2
+        # Assert: exit 0
+        r = self.gate_project().run("specs/demo-spec", "--task", "2")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_a_demo_criterion_no_acceptance_item_names_blocks(self):
+        """AC: traceability AC-7 (one unrelated demo must not cover a demo criterion)"""
+        # Arrange: task 3 delivers AC-2 and has a demo, but no acceptance item names AC-2
+        # Act: ask the gate about task 3
+        # Assert: exit 1, AC-2 blocks for lack of a recorded demo
+        r = self.gate_project().run("specs/demo-spec", "--task", "3")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["task"]["blocking"], [{"criterion": "AC-2", "reason": "no recorded demo"}])
+
+    def test_a_demo_criterion_with_an_empty_demo_blocks(self):
+        """AC: traceability AC-7 (naming the criterion is not enough; the demo must say something)"""
+        # Arrange: task 4's acceptance item names AC-2 but its demo is empty
+        # Act: ask the gate about task 4
+        # Assert: exit 1, AC-2 blocks for lack of a recorded demo
+        r = self.gate_project().run("specs/demo-spec", "--task", "4")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["task"]["blocking"], [{"criterion": "AC-2", "reason": "no recorded demo"}])
+
+    def test_a_task_without_a_delivers_line_cannot_be_checked(self):
+        """A task naming no criteria must not pass the gate by default."""
+        # Arrange: task 6 has no Delivers line
+        # Act: ask the gate about task 6
+        # Assert: exit 2 with a message naming the missing line
+        r = self.gate_project().run("specs/demo-spec", "--task", "6")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Delivers", r.stderr)
+
+    def test_an_unknown_task_cannot_be_checked(self):
+        """A mistyped task number must fail loudly."""
+        # Arrange: the task file has tasks 1 to 6
+        # Act: ask the gate about task 9
+        # Assert: exit 2 with a message naming task 9
+        r = self.gate_project().run("specs/demo-spec", "--task", "9")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("9", r.stderr)
+
+
 class UnknownCitations(ProjectCase):
     """Citations naming something that does not exist."""
 
@@ -431,6 +557,19 @@ class Skills(ProjectCase):
         self.assertIn("ws-trace.py", drafting)
         self.assertNotIn("AC COVERAGE", drafting)
         self.assertIn("Delivers:", refine)
+
+    def test_the_completion_gate_runs_the_check_after_verification(self):
+        """AC: traceability AC-7 (ws.4-run refuses completion on the script's verdict)"""
+        # Arrange: the shipped run skill and the task-drafting template
+        # Act: read the completion gate and the acceptance template
+        # Assert: the gate runs 'ws-trace.py ... --task' after the verification line, with a fallback
+        #         without Python; the template shows an acceptance item naming a demo criterion
+        run = (REPO / "skills" / "ws.4-run" / "SKILL.md").read_text()
+        drafting = (REPO / "skills" / "ws.3-tasks" / "SKILL.md").read_text()
+        self.assertIn("--task", run)
+        self.assertLess(run.index("5. Test suite:"), run.index("ws-trace.py"))
+        self.assertIn("Without Python", run)
+        self.assertRegex(drafting, r"AC-\d+[^\n]*-- \*\*Demo\*\*")
 
     def test_the_readme_lists_python_as_optional(self):
         """Adopters must know what the check needs and what happens without it."""

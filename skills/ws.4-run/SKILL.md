@@ -177,7 +177,16 @@ COMPLETION EVIDENCE:
    ("for each of N sites: (a) X, (b) Y") are N*K independent assertions,
    not "some tests exist". **Known LLM failure mode**: counting total
    tests as a number rather than mapping each sub-bullet. If a sub-bullet
-   has no asserting test, status is INCOMPLETE -- STOP.]
+   has no asserting test, status is INCOMPLETE -- STOP.
+   Then, with line 5 green, check the criteria in the task's `Delivers:`
+   line: run `ws-trace.py` from the `ws._meta` skill directory (the sibling
+   rule) as `python3 …/ws-trace.py specs/<feature> --task <N>` and show its
+   `blocking` list. Exit 1 = a criterion has no citing test, only
+   placeholder tests cite it, or (for an `AC-n (demo):` criterion) no
+   acceptance item names it with a filled-in Demo -- STOP. Exit 2 = the
+   task is unknown or has no `Delivers:` line -- fix the task file first.
+   Without Python, check the same three things by reading the citations
+   and the task, and say that you did.]
 9. Integration milestone (if declared): [when the task file declares
    an INTEGRATION MILESTONE for this task (typically the last task in a
    slice), show the actual command invoked + observed output. Format:

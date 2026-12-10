@@ -236,6 +236,7 @@ Write to `tasks.md` (or `specs/<feature>/tasks.md`). Multi-slice: `tasks-<slice>
 - **Parallel**: yes (alongside Task 4)
 - **Acceptance**:
   1. [Criterion] -- **Demo**: [command + observation]
+  2. AC-2: [what a person observes, for a criterion marked `(demo)`] -- **Demo**: [where, what to run, what they see]
 - **Reachability** (required for user-facing tasks; non-user-facing: `N/A — <reason>`):
   - **Surface**: [in-product entry point added by this task — e.g., "menu item Shop > Headphones added to top nav", "`cli foo bar` listed in root `--help`", "endpoint listed in `/openapi.json`"]
   - **Boss demo**: [opening prompt → boss's actions step-by-step from the surface above → what they see, written out verbatim, e.g., "Tell boss: 'Find the wireless headphones.' Boss lands on `/`. Clicks `Shop` in top nav. Sees `Headphones` category. Clicks. Sees product list with N entries."]
