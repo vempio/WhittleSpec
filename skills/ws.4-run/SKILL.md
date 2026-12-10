@@ -76,7 +76,7 @@ Adapts to task's involvement level from `[autonomous]`, `[checkpoint]`, or `[pai
 #### Involvement Modes
 **Pair** (default): Full interaction at every TDD phase. Each step ends with human gate.
 
-**Autonomous**: Chains through all TDD phases without human gates. Still follows TDD discipline, presents results only after task complete as batch summary. If agent hits spec gap / unexpected test failure unresolvable in two attempts / design decision outside brief -- **escalates to pair mode** for that issue, then returns.
+**Autonomous**: Chains through all TDD phases without human gates. Still follows TDD discipline, presents results only after task complete as batch summary. If agent hits spec gap / unexpected test failure unresolvable in two attempts / design decision outside brief (changing a rule a shipped skill or doc states always counts) -- **escalates to pair mode** for that issue, then returns.
 
 **Checkpoint**: Executes autonomously for ACs *not* in `**Focus**` line. For focus ACs, pauses for review. Middle ground: blast through plumbing, surface design decisions.
 
@@ -88,7 +88,7 @@ AUTONOMOUS BATCH COMPLETE: Tasks [N]-[M]
 
 | Task | Goal | Tests added | AC sub-bullet coverage | Status |
 |------|------|-------------|------------------------|--------|
-| N | [goal] | [test names] | [e.g. "AC 1 (a) -> test_foo; AC 1 (b) -> test_bar"] | done |
+| N | [goal] | [test names] | [e.g. "AC-1 (a) -> test_foo; AC-1 (b) -> test_bar"] | done |
 | M | [goal] | [test names] | [per sub-bullet mapping] | done / escalated at AC X |
 
 Key changes: [files modified, entry points added]
@@ -173,7 +173,7 @@ COMPLETION EVIDENCE:
    what you checked; silent omission is the failure mode.]
 8. AC sub-bullet coverage: [for every enumerated AC sub-bullet in this
    task's Acceptance section, name the test that asserts it. Format:
-   "AC 3 (a) -> test_foo ; AC 3 (b) -> test_bar". Enumerated contracts
+   "AC-3 (a) -> test_foo ; AC-3 (b) -> test_bar". Enumerated contracts
    ("for each of N sites: (a) X, (b) Y") are N*K independent assertions,
    not "some tests exist". **Known LLM failure mode**: counting total
    tests as a number rather than mapping each sub-bullet. If a sub-bullet
