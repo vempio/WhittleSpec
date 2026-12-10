@@ -630,6 +630,121 @@ class Report(ProjectCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("requirements.md", r.stderr)
 
+PROSE_TOUCHES = "`a.py` (new: `discover`, `load`); `README.md`; `util.py` (both copies)"
+
+
+class Retrofit(ProjectCase):
+    """--retrofit: the facts /ws.refine needs to bring a spec with finished work under traceability."""
+
+    def retrofit(self, p, spec="specs/demo-spec"):
+        r = p.run(spec, "--retrofit")
+        if r.returncode != 0:
+            raise AssertionError(f"exit {r.returncode}: {r.stderr}")
+        return json.loads(r.stdout)["retrofit"]
+
+    def interleaved(self):
+        """Task 1, with a prose Touches line, finished over two commits; another spec's commit lands between them."""
+        p = self.project({})
+        commit(p.root, {"README.md": "base\n", "src/one/util.py": "", "src/two/util.py": ""}, "base")
+        commit(p.root, {"specs/demo-spec/requirements.md": requirements("Given a, then b.", "Given c, then d."),
+                        "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, PROSE_TOUCHES)}, "spec drafted")
+        before = commit(p.root, {"docs/other.txt": "other\n"}, "other spec, before task 1")
+        commit(p.root, {"src/pkg/a.py": "a = 1\n"}, "task 1, first half")
+        commit(p.root, {"src/other.py": "o = 1\n"}, "other spec, during task 1")
+        tasks = "# Tasks\n\n" + task_entry(1, True, PROSE_TOUCHES) + task_entry(2, False, "src/b.py")
+        ticked = commit(p.root, {"src/pkg/a.py": "a = 2\n", "specs/demo-spec/tasks.md": tasks}, "task 1, ticked")
+        return p, before, ticked
+
+    def task(self, facts, n):
+        return next(t for t in facts["tasks"] if t["task"] == n)
+
+    def test_criteria_are_listed_in_order_whether_numbered_or_not(self):
+        """AC: retrofit-traceability AC-1 (the criteria to number, in the order written)"""
+        # Arrange: a spec whose criteria are written without numbers
+        # Act: retrofit facts for the spec
+        # Assert: both criteria in order, with their text and no number
+        p, _, _ = self.interleaved()
+        crit = self.retrofit(p)["criteria"]
+        self.assertEqual([(c["id"], c["text"]) for c in crit], [(None, "Given a, then b."), (None, "Given c, then d.")])
+
+    def test_a_finished_task_starts_before_its_first_commit_on_a_named_file(self):
+        """AC: retrofit-traceability AC-1 (start = parent of the first commit after the task file's creation that changed a named path)"""
+        # Arrange: task 1's first own commit follows another spec's commit, which follows the spec's drafting
+        # Act: retrofit facts for the spec
+        # Assert: the proposed start is the other spec's commit (the parent of task 1's first own commit),
+        #         the finish is the ticking commit, and the commit that set the start is named
+        p, before, ticked = self.interleaved()
+        t = self.task(self.retrofit(p), 1)
+        self.assertEqual(t["start"], before)
+        self.assertEqual(t["finish"], ticked)
+        self.assertEqual(t["first_own_commit"]["subject"], "task 1, first half")
+
+    def test_commits_changing_unnamed_files_inside_a_finished_tasks_range_are_listed(self):
+        """AC: retrofit-traceability AC-3 (commits from other work in the range, with the files the unplanned check will report)"""
+        # Arrange: another spec's commit changed src/other.py between task 1's two commits
+        # Act: retrofit facts for the spec
+        # Assert: exactly that commit is listed, with src/other.py
+        p, _, _ = self.interleaved()
+        other = self.task(self.retrofit(p), 1)["unplanned_commits"]
+        self.assertEqual([(c["subject"], c["files"]) for c in other], [("other spec, during task 1", ["src/other.py"])])
+
+    def test_a_prose_touches_line_is_resolved_to_repository_paths(self):
+        """AC: retrofit-traceability AC-7 (names in a prose Touches line become paths; the rest is listed unresolved)"""
+        # Arrange: task 1's Touches line is prose naming a.py (unique, under src/pkg/), README.md (exact),
+        #          util.py (two files) and function names
+        # Act: retrofit facts for the spec
+        # Assert: the line is unreadable; a.py and README.md resolve; util.py is unresolved with both
+        #         candidates; the function names are unresolved with none
+        p, _, _ = self.interleaved()
+        touches = self.task(self.retrofit(p), 1)["touches"]
+        self.assertFalse(touches["readable"])
+        self.assertEqual(touches["paths"], ["src/pkg/a.py", "README.md"])
+        self.assertEqual(touches["unresolved"], [{"name": "discover", "candidates": []}, {"name": "load", "candidates": []},
+                                                 {"name": "util.py", "candidates": ["src/one/util.py", "src/two/util.py"]}])
+
+    def test_a_readable_touches_line_is_kept_as_written(self):
+        """AC: retrofit-traceability AC-7 (only a line ws-trace.py cannot read is rewritten)"""
+        # Arrange: task 2's Touches line is already 'src/b.py'
+        # Act: retrofit facts for the spec
+        # Assert: readable, with its entries unchanged and nothing unresolved
+        p, _, _ = self.interleaved()
+        touches = self.task(self.retrofit(p), 2)["touches"]
+        self.assertEqual((touches["readable"], touches["paths"], touches["unresolved"]), (True, ["src/b.py"], []))
+
+    def test_an_open_task_gets_no_start(self):
+        """An open task's start is written when /ws.4-run picks it up, not retrofitted."""
+        # Arrange: task 2 is open
+        # Act: retrofit facts for the spec
+        # Assert: no start, finish or other commits for it
+        p, _, _ = self.interleaved()
+        t = self.task(self.retrofit(p), 2)
+        self.assertEqual((t["start"], t["finish"], t["unplanned_commits"]), (None, None, []))
+
+    def test_a_recorded_start_is_kept(self):
+        """A start already written by /ws.4-run is a fact, not something to propose."""
+        # Arrange: a finished task with a Started at line naming the base commit
+        # Act: retrofit facts for the spec
+        # Assert: the start is the recorded one, and it is marked as recorded
+        p = self.project({})
+        base = commit(p.root, {"src/a.py": "", "specs/demo-spec/requirements.md": requirements("AC-1: x")}, "base")
+        commit(p.root, {"src/a.py": "a\n", "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, True, "src/a.py", f"- **Started at**: {base}")}, "done")
+        t = self.task(self.retrofit(p), 1)
+        self.assertEqual((t["start"], t["start_recorded"]), (base, True))
+
+    def test_prose_citations_are_listed_and_numbered_ones_are_not(self):
+        """AC: retrofit-traceability AC-5 (every citation still in prose is listed with its text; numbered ones are left alone)"""
+        # Arrange: a test file with a prose citation, another spec's task-local citation and a numbered citation
+        # Act: retrofit facts for the spec
+        # Assert: the two non-numbered ones are listed with file, line and the comment text; the numbered one is not
+        p = self.project({})
+        commit(p.root, {"specs/demo-spec/requirements.md": requirements("Given a, then b."),
+                        "tests/test_x.py": "# proves it (AC: detection keys off config)\n# AC: T1-AC9\n"
+                                           "# CITE: demo-spec AC-1\n".replace("CITE:", "AC:")}, "base")
+        cites = self.retrofit(p)["citations"]
+        self.assertEqual([(c["file"], c["line"], c["text"]) for c in cites],
+                         [("tests/test_x.py", 1, "# proves it (AC: detection keys off config)"), ("tests/test_x.py", 2, "# AC: T1-AC9")])
+
+
 class Skills(ProjectCase):
     """The skills write the forms the script reads."""
 
@@ -691,6 +806,17 @@ class Skills(ProjectCase):
         self.assertTrue("**Started at**:" in run, "ws.4-run doesn't write Started at")
         self.assertTrue("**Commit**:" in run, "ws.4-run doesn't write Commit")
         self.assertTrue("dotted module" in drafting, "ws.3-tasks doesn't state the Touches form")
+
+    def test_refine_retrofits_finished_work_without_asking_and_records_the_evidence(self):
+        """AC: retrofit-traceability AC-1, AC-2, AC-4 (ws.refine runs --retrofit, writes settled links, records the rest)"""
+        # Arrange: the shipped refine skill
+        # Act: read its retrofit step
+        # Assert: it runs '--retrofit', writes without asking, leaves ambiguous links unwritten, keeps
+        #         the evidence in retrofit-record.md, and reruns the verification binding
+        refine = (REPO / "skills" / "ws.refine" / "SKILL.md").read_text()
+        for phrase in ("--retrofit", "without asking first", "is not written", "context/retrofit-record.md",
+                       "Started at", "citations of other specs stay as they are", "verification binding"):
+            self.assertIn(phrase, refine)
 
     def test_the_readme_lists_python_as_optional(self):
         """Adopters must know what the check needs and what happens without it."""

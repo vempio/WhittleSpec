@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Report a spec's criteria with the tests citing them, and every gap in those links.
 
-Usage: python3 ws-trace.py <spec-dir> [--task N]
+Usage: python3 ws-trace.py <spec-dir> [--task N | --retrofit]
 
 Reads the spec's requirements.md, the Delivers lines in its task file (tasks.md, or tasks-<slice>.md
 in a multi-slice spec), and searches the project's files for test comments citing a
@@ -26,6 +26,17 @@ With --task N (the completion gate in ws.4-run) the report holds only task N's c
 only placeholder tests cite it, or, for a criterion marked (demo), when no acceptance item of the task
 names it with a filled-in Demo. Exit 1 when anything blocks; exit 2 when the task is unknown or has
 no Delivers line. Whether the citing tests pass is the verification run's job, which the gate runs first. Exit 0 with a report; exit 2 when the spec can't be read.
+
+With --retrofit (/ws.refine bringing a spec with finished work under traceability) the report adds
+"retrofit": {"criteria": [{"id" or null, "text"}], "citations": [{"file", "line", "text"}] for every
+'AC:' comment not in numbered form, "tasks": [{"task", "done", "delivers", "touches": {"readable",
+"line", "paths", "unresolved": [{"name", "candidates"}]}, "start", "start_recorded",
+"first_own_commit", "finish", "unplanned_commits": [{"id", "subject", "files"}], "note"}]}. A Touches
+line that isn't comma-separated entries yields its backticked names, each resolved to a tracked file
+by exact path or by a file name only one tracked file has. A finished task's start is its Started at
+line, else the parent of the first commit, after the one that created the task file, that changed a
+resolved path outside specs/; its unplanned commits are those up to the ticking commit that changed
+other files. These are facts and proposals; which criterion a test proves is the agent's judgement.
 
 Python 3 standard library only. It reads files and git's list of tracked files; it never runs tests.
 """
@@ -131,6 +142,7 @@ def read_tasks(spec_dir):
                               "demos": demos_recorded(body), "file": f, "number": n,
                               "done": bool(GOAL_DONE.search(body)),
                               "touches": [t.strip(" `") for t in touches.group(1).split(",") if t.strip(" `")] if touches else [],
+                              "touches_line": touches.group(1).strip() if touches else "",
                               "started": started.group(1) if started else None,
                               "commit": finished.group(1) if finished else None}
     return delivered
@@ -197,23 +209,37 @@ def unplanned_gaps(root, delivered):
             missing = "no recorded start" if not t["started"] else ("no ticking commit found" if same_repo else "no Commit line")
             gaps.append({"kind": "unplanned-unchecked", "detail": {"task": key, "reason": missing}})
             continue
-        log = git(root, "log", "--reverse", "--format=%x00%H%x09%s", "--name-only", f"{t['started']}..{finish}")
+        log = commits_between(root, t["started"], finish)
         if log is None:
             gaps.append({"kind": "unplanned-unchecked", "detail": {"task": key, "reason": "commits not found in this repository"}})
             continue
         changed = {}
-        for block in log.split("\0")[1:]:
-            head, _, names = block.partition("\n")
-            sha, _, subject = head.partition("\t")
-            for f in names.split("\n"):
-                if f.strip():
-                    changed.setdefault(f.strip(), []).append({"id": sha[:12], "subject": subject})
+        for sha, subject, files in log:
+            for f in files:
+                changed.setdefault(f, []).append({"id": sha[:12], "subject": subject})
         paths, prefixes = planned(root, t["touches"])
         for f, commits in sorted(changed.items()):
-            if f.startswith("specs/") or f in paths or any(f.startswith(pre) for pre in prefixes):
-                continue
-            gaps.append({"kind": "unplanned", "detail": {"task": key, "file": f, "commits": commits}})
+            if not is_planned(f, paths, prefixes):
+                gaps.append({"kind": "unplanned", "detail": {"task": key, "file": f, "commits": commits}})
     return gaps
+
+
+def commits_between(root, start, finish):
+    """[(sha, subject, [changed files])] after start up to finish, oldest first; None when git can't list them."""
+    log = git(root, "log", "--reverse", "--format=%x00%H%x09%s", "--name-only", f"{start}..{finish}")
+    if log is None:
+        return None
+    out = []
+    for block in log.split("\0")[1:]:
+        head, _, names = block.partition("\n")
+        sha, _, subject = head.partition("\t")
+        out.append((sha, subject, [f.strip() for f in names.split("\n") if f.strip()]))
+    return out
+
+
+def is_planned(f, paths, prefixes):
+    """Whether a changed file is one a task planned: named, under a named directory, or part of a spec."""
+    return f.startswith("specs/") or f in paths or any(f.startswith(pre) for pre in prefixes)
 
 
 def searched_files(root):
@@ -258,14 +284,124 @@ def known_specs(root):
     return names
 
 
+READABLE_ENTRY = re.compile(r"[^\s()\[\];]+")
+BACKTICKED = re.compile(r"`([^`]+)`")
+
+
+def list_criteria(path):
+    """Every line of the Acceptance criteria section, in order, with its number or None when it has none."""
+    out, inside = [], False
+    for line in path.read_text().splitlines():
+        if line.startswith("#"):
+            inside = line.lstrip("#").strip().lower().startswith("acceptance criteria")
+            continue
+        if inside and line.startswith("- "):
+            m = CRITERION.match(line)
+            out.append({"id": m.group(1), "text": m.group(3)} if m else {"id": None, "text": line[2:].strip()})
+    return out
+
+
+def prose_citations(root):
+    """Lines mentioning 'AC:' that are not a numbered citation: (file, line, text)."""
+    out = []
+    for rel in searched_files(root):
+        path = root / rel
+        try:
+            if path.stat().st_size > MAX_BYTES:
+                continue
+            text = path.read_text(errors="ignore")
+        except OSError:
+            continue
+        if "AC:" not in text:
+            continue
+        for i, line in enumerate(text.splitlines()):
+            if "AC:" in line and not CITATION.search(line):
+                out.append({"file": rel, "line": i + 1, "text": line.strip()})
+    return out
+
+
+def resolve_touches(root, entry, tracked):
+    """A task's Touches line as paths ws-trace.py can read.
+
+    A readable line (comma-separated entries without spaces or brackets) is kept as written. A prose
+    line yields its backticked names, each resolved to a tracked file by exact path, a tracked
+    directory, or a file name that only one tracked file has; the rest are unresolved, with the
+    files sharing the name as candidates.
+    """
+    line = entry["touches_line"]
+    if line and all(READABLE_ENTRY.fullmatch(e) for e in entry["touches"]):
+        return {"readable": True, "line": line, "paths": entry["touches"], "unresolved": []}
+    paths, unresolved = [], []
+    for name in dict.fromkeys(BACKTICKED.findall(line)):
+        if name in tracked or (name.endswith("/") and any(f.startswith(name) for f in tracked)):
+            paths.append(name)
+            continue
+        candidates = sorted(f for f in tracked if f.rsplit("/", 1)[-1] == name)
+        if len(candidates) == 1:
+            paths.append(candidates[0])
+        else:
+            unresolved.append({"name": name, "candidates": candidates})
+    return {"readable": False, "line": line, "paths": paths, "unresolved": unresolved}
+
+
+def retrofit_task(root, key, entry, tracked):
+    """What a task needs written: resolved Touches paths, and for a finished task its start and finish."""
+    touches = resolve_touches(root, entry, tracked)
+    facts = {"task": key, "done": entry["done"], "delivers": entry["delivers"], "touches": touches,
+             "start": None, "start_recorded": False, "first_own_commit": None, "finish": None,
+             "unplanned_commits": [], "note": None}
+    if not entry["done"]:
+        return facts
+    root_top = (git(root, "rev-parse", "--show-toplevel") or "").strip()
+    spec_top = (git(entry["file"].parent, "rev-parse", "--show-toplevel") or "").strip()
+    if not root_top or spec_top != root_top:
+        facts["note"] = "the task file lives in another repository than the code"
+        return facts
+    finish = ticking_commit(entry["file"], entry["number"])
+    if not finish:
+        facts["note"] = "no commit ticked the task's checkbox"
+        return facts
+    facts["finish"] = finish
+    paths, prefixes = planned(root, touches["paths"])
+    own = lambda f: not f.startswith("specs/") and is_planned(f, paths, prefixes)
+    if entry["started"]:
+        facts.update(start=entry["started"], start_recorded=True)
+    else:
+        created = (git(entry["file"].parent, "log", "--diff-filter=A", "--format=%H", "--", entry["file"].name) or "").split()
+        log = commits_between(root, created[-1], finish) if created else None
+        first = next(((sha, subject) for sha, subject, files in log or [] if any(own(f) for f in files)), None)
+        if first is None:
+            facts["note"] = "no commit after the task file was created changed a file its Touches line names"
+            return facts
+        facts["first_own_commit"] = {"id": first[0][:12], "subject": first[1]}
+        facts["start"] = (git(root, "rev-parse", f"{first[0]}^") or "").strip() or None
+    for sha, subject, files in commits_between(root, facts["start"], finish) or []:
+        stray = [f for f in files if not is_planned(f, paths, prefixes)]
+        if stray:
+            facts["unplanned_commits"].append({"id": sha[:12], "subject": subject, "files": stray})
+    return facts
+
+
+def retrofit(spec_dir, root):
+    """The facts /ws.refine writes from when it brings a spec with finished work under traceability."""
+    tracked = set(searched_files(root)) | set((git(root, "ls-files") or "").split("\n")) - {""}
+    delivered = read_tasks(spec_dir) or {}
+    return {"criteria": list_criteria(spec_dir / "requirements.md"),
+            "citations": prose_citations(root),
+            "tasks": [retrofit_task(root, key, entry, tracked) for key, entry in delivered.items()]}
+
+
 def main(argv):
     args = argv[1:]
     task_arg = None
-    if len(args) == 3 and args[1] == "--task":
+    retrofit_mode = "--retrofit" in args
+    if retrofit_mode:
+        args.remove("--retrofit")
+    if len(args) == 3 and args[1] == "--task" and not retrofit_mode:
         task_arg = args[2]
         args = args[:1]
     if len(args) != 1:
-        fail("usage: python3 ws-trace.py <spec-dir> [--task N]")
+        fail("usage: python3 ws-trace.py <spec-dir> [--task N | --retrofit]")
     # Not resolve(): specs/ may be a link into another repository, and the tests live in this one.
     spec_dir = Path(args[0]).absolute()
     req = spec_dir / "requirements.md"
@@ -316,6 +452,8 @@ def main(argv):
             gaps.append({"kind": "uncited", "detail": {"criterion": c["id"]}})
 
     report = {"spec": name, "criteria": criteria, "gaps": gaps}
+    if retrofit_mode:
+        report["retrofit"] = retrofit(spec_dir, root)
     if task_arg is not None:
         report = gate(report, delivered or {}, task_arg)
     json.dump(report, sys.stdout, indent=1)

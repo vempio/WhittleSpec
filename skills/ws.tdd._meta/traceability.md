@@ -10,7 +10,7 @@ Cite the criterion a test covers in its Goal comment as `AC: <spec> AC-n` — th
 # Goal: Verify fail-fast on missing file (AC: order-import AC-3, immediate clear failure)
 ```
 
-The spec's name keeps citations unambiguous when tests serve several specs, and keeps them valid after a spec moves to `specs/_completed/`. A test covering several criteria names them together: `AC: order-import AC-1, AC-3`. A single criterion may need multiple tests. The summary is a few words, not a copy of the full AC. Citations are the only link from a test to a criterion: old forms without the spec's name, such as a bare `R-3` or `(AC 2)`, are not counted. Many tests (edge cases, invariants) won't trace to any AC -- that's normal and expected.
+The spec's name keeps citations unambiguous when tests serve several specs, and keeps them valid after a spec moves to `specs/_completed/`. A test covering several criteria names them together: `AC: order-import AC-1, AC-3`. A single criterion may need multiple tests. The summary is a few words, not a copy of the full AC. Citations are the only link from a test to a criterion: old forms without the spec's name, such as a bare `R-3` or `(AC 2)`, are not counted; `/ws.refine` rewrites them when it brings a spec with finished work under traceability. Many tests (edge cases, invariants) won't trace to any AC -- that's normal and expected.
 
 ## Coverage Reporting
 
