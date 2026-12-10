@@ -343,6 +343,64 @@ class StaleResults(Case):
         self.assertIsNone(p.status("--junit", "out/junit.xml")["results"]["stale"])
 
 
+FENCE = "`" * 3
+
+def diagram(title, asked, *lines):
+    """One diagram section of a spec's diagrams.md."""
+    body = "\n".join(lines)
+    return f"## {title}\n\n**Asked for**: {asked}\n\n{FENCE}mermaid\nflowchart TB\n{body}\n{FENCE}\n\n"
+
+
+class CommittedDiagrams(Case):
+    """AC-4: boxes of a committed diagram are checked against the items the tasks name."""
+
+    def spec(self, diagrams):
+        return self.project({
+            "specs/demo/requirements.md": requirements("AC-1: one"),
+            "specs/demo/tasks.md": "# Tasks\n\n" + task(1, "AC-1", "src/a.py (new), src/b.py") + task(2, "AC-1", "src/c/"),
+            "specs/demo/diagrams.md": "# Diagrams: demo\n\n" + diagrams,
+            "src/a.py": "", "src/b.py": "", "src/c/x.py": "",
+        })
+
+    def test_a_box_naming_an_unlisted_item_and_an_item_without_a_box_are_reported(self):
+        # AC: diagrams AC-4
+        p = self.spec(diagram("demo: structure", "the plan's structure diagram",
+                              '  A["a.py"]', "  %% item A: src/a.py", '  Z["z.py"]', "  %% item Z: src/z.py",
+                              '  C["c"]', "  %% item C: src/c/", '  Ctx["existing code"]'))
+        st = p.status()
+        self.assertEqual(st["diagrams"], [{"title": "demo: structure", "asked_for": "the plan's structure diagram", "boxes": 3,
+                                           "unknown_boxes": [{"box": "Z", "item": "src/z.py"}]}])
+        self.assertEqual(st["unshown"], ["src/b.py"])
+
+    def test_a_box_showing_part_of_a_file_names_the_file(self):
+        # AC: diagrams AC-4
+        p = self.spec(diagram("demo: structure", "parts", "  %% item A1: src/a.py (task 1)", "  %% item A2: src/a.py (task 1, removed)",
+                              "  %% item B: src/b.py", "  %% item C: src/c/"))
+        st = p.status()
+        self.assertEqual(st["diagrams"][0]["unknown_boxes"], [])
+        self.assertEqual(st["unshown"], [])
+
+    def test_items_shown_in_any_of_the_specs_diagrams_count(self):
+        # AC: diagrams AC-4
+        p = self.spec(diagram("demo: one", "first", "  %% item A: src/a.py") + diagram("demo: two", "second", "  %% item B: src/b.py")
+                      + diagram("demo: steps", "what the operator does", "  %% step S1: task 1"))
+        st = p.status()
+        self.assertEqual([d["title"] for d in st["diagrams"]], ["demo: one", "demo: two", "demo: steps"])
+        self.assertEqual(st["unshown"], ["src/c/"])
+
+    def test_process_diagrams_alone_are_not_checked_for_missing_items(self):
+        # AC: diagrams AC-4
+        p = self.spec(diagram("demo: steps", "what the operator does", "  %% step S1: task 1"))
+        self.assertEqual(p.status()["unshown"], [])
+
+    def test_a_spec_without_committed_diagrams_has_none(self):
+        # AC: diagrams AC-4
+        p = self.project({"specs/demo/requirements.md": requirements("AC-1: one"),
+                          "specs/demo/tasks.md": "# Tasks\n\n" + task(1, "AC-1", "src/a.py"), "src/a.py": ""})
+        st = p.status()
+        self.assertEqual((st["diagrams"], st["unshown"]), ([], []))
+
+
 class UnplannedFiles(Case):
     """AC-3: files a finished task's commits changed without naming them come from ws-trace.py."""
 

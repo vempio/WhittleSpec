@@ -28,6 +28,11 @@ Output ("version": 1):
             stale: null, or {newer [up to ten files], count}: code or test files changed after the
             oldest results file was written, committed or not (specs and documents don't count)
   unplanned {checked, commits, files {file: ["<commit> <subject>"]}, code, note}
+  diagrams  [{title, asked_for, boxes, unknown_boxes [{box, item}]}] from the spec's diagrams.md: a
+            '## <title>' section per diagram, an '**Asked for**:' line, a Mermaid block whose boxes
+            name their item with '%% item <box>: <Touches entry>' (optionally '(task 2)' for part of
+            a file); unknown_boxes name an item no task lists
+  unshown   Touches entries no box of the spec's diagrams shows (empty when no diagram names items)
   tasks, neighbours, commit, tests, spec, generated, note
 
 Python 3 standard library only.
@@ -143,6 +148,31 @@ def stale(root, tracked, files):
     log = trace.git(root, "log", f"--since=@{int(written)}", "--diff-filter=D", "--name-only", "--format=") or ""
     newer |= {f for f in log.split("\n") if f and counts(f) and not (root / f).exists()}
     return {"newer": sorted(newer)[:10], "count": len(newer)} if newer else None
+
+
+ITEM_LINE = re.compile(r"^\s*%%\s*item\s+([\w-]+)\s*:\s*(.+?)\s*$", re.M)
+PART = re.compile(r"\s*\([^)]*\)$")  # "(task 2)" or "(task 3, removed)": the box shows part of the file
+
+
+def committed_diagrams(spec_dir, entries):
+    """([{title, asked_for, boxes, unknown_boxes [{box, item}]}], [Touches entries no box shows]) from
+    the spec's diagrams.md: one diagram per '## <title>' section with an '**Asked for**:' line and a
+    Mermaid block. A box names its item with '%% item <box>: <Touches entry>'; boxes without such a
+    line are context and unchecked. Entries no box shows count only when some diagram names items."""
+    path = spec_dir / "diagrams.md"
+    if not path.is_file():
+        return [], []
+    diagrams, shown = [], set()
+    for section in re.split(r"^## ", path.read_text(), flags=re.M)[1:]:
+        title, _, body = section.partition("\n")
+        asked = re.search(r"^\*\*Asked for\*\*:\s*(.+?)\s*$", body, re.M)
+        block = re.search(r"^```mermaid\s*\n(.*?)^```", body, re.M | re.S)
+        boxes = [(m.group(1), PART.sub("", m.group(2))) for m in ITEM_LINE.finditer(block.group(1) if block else "")]
+        shown |= {item for _, item in boxes}
+        diagrams.append({"title": title.strip(), "asked_for": asked.group(1) if asked else None, "boxes": len(boxes),
+                         "unknown_boxes": [{"box": b, "item": i} for b, i in boxes if i not in entries]})
+    unshown = [e for e in entries if e not in shown] if shown else []
+    return diagrams, unshown
 
 
 def plan_purposes(spec_dir):
@@ -328,6 +358,7 @@ def status(spec_dir, junit=None):
         "unplanned": {"checked": bool(checked), "commits": len(checked), "files": unplanned, "code": code, "note": note},
         "neighbours": neighbours(root, tracked, affected),
     }
+    out["diagrams"], out["unshown"] = committed_diagrams(spec_dir, list(items))
     if not report["criteria"]:
         out["note"] = "this spec's criteria aren't numbered yet, so no test is linked to one; /ws.refine numbers them"
     return out
@@ -364,6 +395,7 @@ def main(argv):
           f"{count('untested')} untested), {len(st['results']['unmatched'])} citations without a single result, "
           + (f"results older than {st['results']['stale']['count']} changed file(s), " if st["results"]["stale"] else "")
           + (f"{len(st['unplanned']['files'])} unplanned files" if st["unplanned"]["checked"] else "unplanned files not checked")
+          + (f", {sum(len(d['unknown_boxes']) for d in st['diagrams'])} boxes naming an unlisted item, {len(st['unshown'])} items no box shows" if st["diagrams"] else "")
           + f" -> {out}")
 
 
