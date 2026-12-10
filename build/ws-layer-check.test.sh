@@ -134,9 +134,11 @@ test_skips_fenced_code_block() { _cur=$FUNCNAME
 # chapters, and a hard-coded path would fail here for the wrong reason.
 test_passes_real_marked_block() { _cur=$FUNCNAME
   d=$(mktemp -d); blk="$d/block.md"
-  home=$(grep -l -- '<!-- WS:IF-CONFIGURED verification-binding -->' \
-    "$here/../skills/ws._meta/SKILL.md" "$here/../skills/ws._meta/shaping.md" \
-    "$here/../skills/ws._meta/executing.md" "$here/../skills/ws._meta/lifecycle.md" 2>/dev/null)
+  # The spine plus the chapters its routing table lists, so a new chapter needs no edit here.
+  meta="$here/../skills/ws._meta"
+  # shellcheck disable=SC2046
+  home=$(grep -l -- '<!-- WS:IF-CONFIGURED verification-binding -->' "$meta/SKILL.md" \
+    $(awk '/^## Chapter routing/{f=1;next} f&&/^## /{exit} f&&match($0,/^\| \[`[a-z-]+\.md`\]/){print d "/" substr($0,RSTART+4,RLENGTH-6)}' d="$meta" "$meta/SKILL.md") 2>/dev/null)
   [ -n "$home" ] || { fail "no ws._meta file carries the verification-binding opener"; return; }
   awk '/<!-- WS:IF-CONFIGURED verification-binding -->/{f=1} f{print} /<!-- \/WS -->/{if(f)exit}' \
     "$home" > "$blk"

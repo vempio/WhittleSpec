@@ -4,7 +4,7 @@ description: Level 2 — Define HOW at structural level, including vertical slic
 ---
 # ws.2-plan
 
-Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`, `ws._meta/parallel-work.md`.
+Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`, `ws._meta/parallel-work.md`, `ws._meta/diagrams.md`.
 
 ## Purpose
 
@@ -115,6 +115,8 @@ Both passes come from `ws._meta` and are not optional.
 
 Also check against `ws._meta/shaping.md` §Artefact size ceilings for `plan.md` / `umbrella-plan.md`. Past the hard cap, re-run `/ws.0-start` — the level was wrong.
 
+Then the **plan diagrams** (`ws._meta/diagrams.md`): draw *what changes* and *how it works* from the plan and the items the tasks will name, have the user review them, and commit them in the spec's `diagrams.md` with the plan. Drawing them often exposes a component the plan forgot or a flow it contradicts; fix the plan, not just the diagram.
+
 ### Readiness checklist
 
 - [ ] Approach clear and justified
@@ -124,5 +126,6 @@ Also check against `ws._meta/shaping.md` §Artefact size ceilings for `plan.md` 
 - [ ] No blocking `[NEEDS CLARIFICATION]`
 - [ ] Compaction pass run
 - [ ] Attention-budget check passed
+- [ ] Both plan diagrams reviewed and committed
 
 The next step depends on the level `/ws.0-start` assessed. Level 2 has no task file, so ask: "Ready to implement from the plan?" Level 3 and above: "Ready to move to `/ws.3-tasks`?" When no level was assessed, ask which applies. Do NOT proceed without explicit approval.

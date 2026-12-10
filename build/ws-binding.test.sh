@@ -449,6 +449,25 @@ test_get_discovery_capture_round_trips() {       # Slice 5: header mapping
     || { fail "round-trip mismatch, got '$got' (rc $get_rc)"; return; }
   pass
 }
+test_get_diagram_viewer_round_trips() {          # diagrams spec: header mapping
+  # Goal: set/get for diagram-viewer resolves its own '## Diagram viewer' section,
+  #       and an absent section reads as unbound (review in a Markdown preview).
+  proj="$(mktemp -d)"
+  _run "$proj" set diagram-viewer "flow"
+  set_rc="$_rc"
+  _run "$proj" get diagram-viewer
+  got="$_out"; get_rc="$_rc"
+  has_header=no; grep -q '^## Diagram viewer$' "$proj/WHITTLESPEC.md" 2>/dev/null && has_header=yes
+  printf '## Verification\nBinding: make test\n' > "$proj/WHITTLESPEC.md"
+  _run "$proj" get diagram-viewer
+  absent="$_out"; absent_rc="$_rc"
+  rm -rf "$proj"
+  [ "$set_rc" -eq 0 ] || { fail "set should succeed, got $set_rc (stderr: $_err)"; return; }
+  [ "$has_header" = yes ] || { fail "set must create a '## Diagram viewer' section"; return; }
+  { [ "$get_rc" -eq 0 ] && [ "$got" = "flow" ]; } || { fail "round-trip mismatch, got '$got' (rc $get_rc)"; return; }
+  { [ "$absent_rc" -eq 0 ] && [ -z "$absent" ]; } || { fail "absent section must be empty with exit 0, got '$absent' (rc $absent_rc)"; return; }
+  pass
+}
 test_get_discovery_capture_absent_section_is_the_default() {   # Slice 5: installed base
   # Goal: a project configured before this adapter existed has a WHITTLESPEC.md
   #       with no '## Discovery capture' section. That must read as "use the
@@ -663,9 +682,11 @@ test_task1_binding_prose_wrapped_if_configured() {  # AC4
   #         verification (the marker wraps the right passage).
   # Scoped to the doctrine files, where exactly one region is guaranteed -- picking
   # the first of an unscoped match would hide a second definition rather than fail.
-  home="$(grep -l -- '<!-- WS:IF-CONFIGURED verification-binding -->' \
-    "$SKILLS/ws._meta/SKILL.md" "$SKILLS/ws._meta/shaping.md" \
-    "$SKILLS/ws._meta/executing.md" "$SKILLS/ws._meta/lifecycle.md" 2>/dev/null)"
+  # The spine plus the chapters its routing table lists, so a new chapter needs no edit here.
+  meta="$SKILLS/ws._meta"
+  # shellcheck disable=SC2046
+  home="$(grep -l -- '<!-- WS:IF-CONFIGURED verification-binding -->' "$meta/SKILL.md" \
+    $(awk '/^## Chapter routing/{f=1;next} f&&/^## /{exit} f&&match($0,/^\| \[`[a-z-]+\.md`\]/){print d "/" substr($0,RSTART+4,RLENGTH-6)}' d="$meta" "$meta/SKILL.md") 2>/dev/null)"
   [ -n "$home" ] \
     || { fail "no ws._meta file carries the verification-binding opener"; return; }
   opens="$(grep -c -- '<!-- WS:' "$home" 2>/dev/null)"; opens="${opens:-0}"

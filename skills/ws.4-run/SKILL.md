@@ -216,12 +216,13 @@ If you cannot fill in a line, say "NOT CHECKED" -- do not fabricate.
 ### 6. Completion
 1. **Mark complete, then persist as one unit**: Complete STOP-gate line 10, then update `[~]` to `[x]` **before** persisting, so the completion claim travels inside the durable unit instead of trailing it. Persist per §1c (git default: commit now, task file included). Where the task file lives in another repository than the code (a `specs/` linked in from elsewhere), commit the code first, then add `- **Commit**: <that commit>` under the Goal and commit the task file: the ticking commit is then in the wrong repository to name the task's work. If timing is per-slice/boundary, deferral is expected — name the carrying boundary/task and reason, and that boundary's persist carries the accumulated markers. Cross-task deferral under per-task timing must name the carrying task and reason.
 2. **Verify persistence after marking**: Re-run the durability binding's persistence-state check (§1c). It must show no task-produced files outstanding **and no outstanding task file** — the marker is task-produced state like any other. If anything remains and deferral was NOT explicit, the persist did not complete: revert the marker to `[~]` and return to step 1. A `[x]` sitting outside the durable unit is a completion claim nothing backs, and on a slice's last task nothing later sweeps it up.
-3. **What's new**: Summarize concrete behaviors delivered and how to exercise them. Be specific about what the user can now do, naming the real invocation rather than describing it. If demo wouldn't survive underwhelm test, task did not deliver vertical slice -- revisit.
+3. **Refresh the diagrams' status**: if the spec has a `diagrams.md`, regenerate its status (`ws._meta/diagrams.md` § Status) so the diagrams show this task done and its criteria proven; fix any box or item the status reports as not matching the tasks.
+4. **What's new**: Summarize concrete behaviors delivered and how to exercise them. Be specific about what the user can now do, naming the real invocation rather than describing it. If demo wouldn't survive underwhelm test, task did not deliver vertical slice -- revisit.
 
 <!-- WS:EXAMPLE demo-phrasing -->
 The shape to aim for: "You can now run `cli validate --order-id ABC-123` and see the check reject a malformed one." Concrete command, concrete result — the command is this project's, not a prescribed one.
 <!-- /WS -->
-4. **Next**: "Ready for Task [N+1]?" (Or note parallel options.)
+5. **Next**: "Ready for Task [N+1]?" (Or note parallel options.)
 
 If last task in **single-cycle project**: "All tasks complete. Run `/ws.9-retro`." If last task in **multi-slice project**: Update slice status in `umbrella-plan.md`. "Slice [X] complete. Run `/ws.9-retro` for this slice." Suggest next: next slice / `/ws.sweep` if parallel sessions completed work / project retro if all slices done.
 

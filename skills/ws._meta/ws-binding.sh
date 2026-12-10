@@ -19,10 +19,11 @@ die() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 
 # The binding concepts this accessor recognises. This is the single source of
 # truth for which concept keys are valid; get rejects anything else. Six of the
-# umbrella's seven settled concepts appear here; `closure` has no key because its
-# adapter is unbuilt (Slice 8, post-launch) -- a project cannot bind what nothing
-# reads, and offering the key would imply otherwise.
-KNOWN_CONCEPTS='verification evidence-profile work-ledger durability current-behaviour-authority discovery-capture'
+# umbrella's seven settled concepts appear here, plus `diagram-viewer` from the
+# diagrams spec; `closure` has no key because its adapter is unbuilt (Slice 8,
+# post-launch) -- a project cannot bind what nothing reads, and offering the key
+# would imply otherwise.
+KNOWN_CONCEPTS='verification evidence-profile work-ledger durability current-behaviour-authority discovery-capture diagram-viewer'
 
 # Map a concept key to its WHITTLESPEC.md section header (without the "## ").
 # Returns non-zero for an unrecognised concept so callers can fail loudly.
@@ -34,6 +35,7 @@ header_for() {
     durability)                  printf '%s' 'Durability' ;;
     current-behaviour-authority) printf '%s' 'Current-behaviour authority' ;;
     discovery-capture)           printf '%s' 'Discovery capture' ;;
+    diagram-viewer)              printf '%s' 'Diagram viewer' ;;
     *)                           return 1 ;;
   esac
 }

@@ -13,6 +13,8 @@ claude-code-tools: Claude Code tool-name mapping for autonomous file ops (EXAMPL
 work-ledger: durable home for committed work — tracker or local task files (IF-CONFIGURED)
 durability: how completed work is persisted — git commit per task by default, or a configured equivalent + timing (IF-CONFIGURED)
 current-behaviour-authority: which surface is authoritative for current behaviour — docs+tests+code precedence by default, or a bound custom hierarchy (IF-CONFIGURED)
+diagram-viewer: where the user reviews a spec's diagrams — an interactive viewer the agent draws into, or a Markdown preview when unbound (IF-CONFIGURED)
+flow-viewer: how the agent reaches one particular viewer, Flow — its drawing tools and the status file it reads (EXAMPLE)
 discovery-capture: where retained discoveries land — local ideas/seed/work-ledger by default, or bound extra/replacement destinations (IF-CONFIGURED)
 tiers: project-governance weight scheme (Exploratory/Operational/Strategic) (DEFAULT)
 portfolio-scan: capacity-check scan of tracker epics + sibling PROJECT_INTENT.md dirs + planning doc (EXAMPLE)

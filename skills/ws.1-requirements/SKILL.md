@@ -4,7 +4,7 @@ description: Elicit and document WHAT and WHY from user perspective. Includes MV
 ---
 # ws.1-requirements
 
-Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`.
+Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`, `ws._meta/diagrams.md`.
 
 ## Purpose
 
@@ -140,9 +140,12 @@ Two passes, in order. Both come from `ws._meta` and are not optional.
 
 2. **Compaction pass** — re-read and cut. Target ≥ 20% reduction on first compaction. If 20% will not come out, either the draft was already tight (rare on first pass) or the compaction was not actually attempted.
 
+Then the **process diagram** (`ws._meta/diagrams.md` § Which diagrams each step draws): when the change alters what an operator does, draw it, have the user review it, and commit it in the spec's `diagrams.md` with the requirements; otherwise say in one line why there is none.
+
 ### Readiness checklist
 
 - [ ] Decisions block has ≤ 5 items, each with credible Default + Alternative
+- [ ] Process diagram reviewed and committed, or its absence explained in one line
 - [ ] Adversarial pass run (all four tests, both directions + cross-block)
 - [ ] Compaction pass run (≥ 20% target on first draft)
 - [ ] 60-second decideability test passes for the Decisions block

@@ -53,6 +53,8 @@ All + retro         →  Complete
 
 ### 4. Check for Issues
 
+**Diagram status**: if the spec has a `diagrams.md`, regenerate its status (`ws._meta/diagrams.md` § Status). When it reports the test results stale, first run the bound verification (`ws-binding get verification`) -- only the suites the binding's notes allow mid-task, saying which -- then regenerate. Report criteria not yet passing, and boxes or items the status says don't match the tasks.
+
 Unresolved `[NEEDS CLARIFICATION]` / `[ASSUMPTION]` markers. Incomplete sections / inconsistencies between levels. Stale `[~]` markers (in-flight but no active session). **Deferred items**: Scan for `## Backlog (Deferred)` -- count entries, note missing required fields (Context / Impact if forgotten / Revisit when), flag items whose "Revisit when" condition may already be true.
 
 ### 5. Recommend Next Action

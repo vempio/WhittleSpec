@@ -58,7 +58,9 @@ check_tree "$b1/RenamedClone_skills" "renamed-clone"; rm -rf "$b1"
 # session acts on. If they disagree, doctrine goes missing without a symptom --
 # so the disagreement, in either direction, is the failure.
 routing="$SKILLS/ws._meta/SKILL.md"
-for chapter in shaping executing lifecycle; do
+# The chapters, once: both the load-line check here and the adapter check (4.) read this list.
+CHAPTERS='shaping executing lifecycle diagrams'
+for chapter in $CHAPTERS; do
   [ -f "$SKILLS/ws._meta/$chapter.md" ] || bad "routing: chapter $chapter.md missing"
   row="$(grep -F "[\`$chapter.md\`]($chapter.md)" "$routing" || true)"
   [ -n "$row" ] || { bad "routing: no row for $chapter.md"; continue; }
@@ -117,8 +119,8 @@ done
 # procedure reading the binding, not a second definition, and it shares the id
 # because an id names a mechanism. Two definitions among the doctrine files would
 # let persistence or verification behaviour diverge with nothing to catch it.
-doctrine="$SKILLS/ws._meta/SKILL.md $SKILLS/ws._meta/shaping.md"
-doctrine="$doctrine $SKILLS/ws._meta/executing.md $SKILLS/ws._meta/lifecycle.md"
+doctrine="$SKILLS/ws._meta/SKILL.md"
+for chapter in $CHAPTERS; do doctrine="$doctrine $SKILLS/ws._meta/$chapter.md"; done
 adapter_ids="$(grep -roh -- '<!-- WS:IF-CONFIGURED [a-z0-9_-]* -->' "$SKILLS" \
   | sed -E 's/.* ([a-z0-9_-]+) -->/\1/' | sort -u)"
 [ -n "$adapter_ids" ] || bad "adapter: no IF-CONFIGURED markers found at all"

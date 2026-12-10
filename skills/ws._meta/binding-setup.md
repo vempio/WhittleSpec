@@ -84,6 +84,7 @@ The heading column is what the accessor matches on, and what a hand-written reco
 | `durability` | `## Durability` | git-per-task is the default | apply it, say so |
 | `current-behaviour-authority` | `## Current-behaviour authority` | documented default | apply it silently |
 | `discovery-capture` | `## Discovery capture` | documented defaults | apply them silently |
+| `diagram-viewer` | `## Diagram viewer` | no viewer: review in a Markdown preview | apply it silently |
 
 ## Per-concept blocks
 
@@ -190,3 +191,11 @@ routing rule: `ws-binding set discovery-capture "<destinations>"` (e.g. `process
 docs/process-backlog.md; research notes -> team wiki`). Unbound = the defaults (see
 `ws._meta/lifecycle.md` § Discovery-capture binding). `none` means no destination beyond
 the local surfaces -- never "nowhere".
+
+### diagram-viewer
+
+Where the user reviews a spec's diagrams. Ask only whether they use an interactive diagram viewer
+the agent can draw into and receive comments from. If so: `ws-binding set diagram-viewer "<viewer>"`,
+with a sentence beneath on how the agent reaches it and where it reads a diagram's status. Unbound or
+`none`: diagrams are written to the spec's `diagrams.md` and reviewed in a Markdown preview (see
+`ws._meta/diagrams.md` § Review).
