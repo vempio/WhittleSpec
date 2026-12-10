@@ -125,4 +125,4 @@ Also check against `ws._meta/shaping.md` §Artefact size ceilings for `plan.md` 
 - [ ] Compaction pass run
 - [ ] Attention-budget check passed
 
-Ask: "Ready to move to `/ws.3-tasks`?" Do NOT proceed without explicit approval.
+The next step depends on the level `/ws.0-start` assessed. Level 2 has no task file, so ask: "Ready to implement from the plan?" Level 3 and above: "Ready to move to `/ws.3-tasks`?" When no level was assessed, ask which applies. Do NOT proceed without explicit approval.
