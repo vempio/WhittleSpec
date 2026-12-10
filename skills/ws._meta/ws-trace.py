@@ -3,7 +3,8 @@
 
 Usage: python3 ws-trace.py <spec-dir>
 
-Reads the spec's requirements.md and searches the project's files for test comments citing a
+Reads the spec's requirements.md, the Delivers lines in its task file (tasks.md, or tasks-<slice>.md
+in a multi-slice spec), and searches the project's files for test comments citing a
 criterion as `AC: <spec> AC-n` (several at once: `AC: <spec> AC-1, AC-3`). Prints JSON:
 
   {"spec": name,
@@ -11,7 +12,8 @@ criterion as `AC: <spec> AC-n` (several at once: `AC: <spec> AC-1, AC-3`). Print
    "gaps": [{"kind", "detail"}]}
 
 Gap kinds: uncited, pending-citation, unknown-citation, removed-citation, duplicate-criterion,
-unparsable. Exit 0 with a report; exit 2 when the spec can't be read.
+unparsable, undelivered, no-delivers-line, unknown-delivered. A task is its number in tasks.md, or
+'<slice> <number>' in tasks-<slice>.md. Exit 0 with a report; exit 2 when the spec can't be read.
 
 Python 3 standard library only. It reads files and git's list of tracked files; it never runs tests.
 """
@@ -64,6 +66,29 @@ def read_criteria(path):
             gaps.append({"kind": "duplicate-criterion", "detail": {"criterion": c["id"]}})
         seen.add(c["id"])
     return criteria, gaps
+
+
+TASK = re.compile(r"^### Task (\d+\w*)\b[^:\n]*:", re.M)
+DELIVERS = re.compile(r"^- \*\*Delivers\*\*:\s*(.*)$", re.M)
+
+
+def read_tasks(spec_dir):
+    """{task: [criterion ids]} from the Delivers lines; None when no task file exists yet."""
+    files = sorted(spec_dir.glob("tasks*.md"))
+    if not files:
+        return None
+    delivered = {}
+    for f in files:
+        text = f.read_text()
+        slice_name = f.stem[len("tasks-"):] if f.stem.startswith("tasks-") else None
+        heads = list(TASK.finditer(text))
+        for i, m in enumerate(heads):
+            body = text[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+            n = m.group(1)
+            key = (int(n) if n.isdigit() else n) if slice_name is None else f"{slice_name} {n}"
+            line = DELIVERS.search(body)
+            delivered[key] = re.findall(r"AC-\d+", line.group(1)) if line else None
+    return delivered
 
 
 def searched_files(root):
@@ -137,6 +162,22 @@ def main(argv):
             gaps.append({"kind": "removed-citation", "detail": {"file": rel, "line": line, "criterion": cid}})
         elif pending:
             gaps.append({"kind": "pending-citation", "detail": {"file": rel, "line": line, "criterion": cid}})
+
+    delivered = read_tasks(spec_dir)
+    if delivered is not None:
+        for task, ids in delivered.items():
+            if ids is None:
+                gaps.append({"kind": "no-delivers-line", "detail": {"task": task}})
+                continue
+            for cid in ids:
+                if cid in by_id:
+                    if task not in by_id[cid]["tasks"]:
+                        by_id[cid]["tasks"].append(task)
+                else:
+                    gaps.append({"kind": "unknown-delivered", "detail": {"task": task, "criterion": cid}})
+        for c in criteria:
+            if not c["removed"] and not c["tasks"]:
+                gaps.append({"kind": "undelivered", "detail": {"criterion": c["id"]}})
 
     for c in criteria:
         if not c["removed"] and not c["demo"] and not any(not x["pending"] for x in c["citations"]):

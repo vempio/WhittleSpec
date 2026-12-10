@@ -22,6 +22,17 @@ def requirements(*criteria):
     return f"# Feature: demo\n\n## Decisions\n\nNone open.\n\n---\n\n## Context\n\n### Acceptance criteria\n\n{body}\n\n### Out of scope\n\n- Nothing.\n"
 
 
+def tasks(*entries):
+    """A tasks.md with one task per (number, delivers) pair; delivers None leaves the line out."""
+    out = ["# Tasks: demo", ""]
+    for n, delivers in entries:
+        out += [f"### Task {n} [autonomous]: Task {n}", "", "- [ ] **Goal**: something observable"]
+        if delivers is not None:
+            out.append(f"- **Delivers**: {delivers}")
+        out += ["- **Touches**: src/a.py", ""]
+    return "\n".join(out)
+
+
 class Project:
     """A throwaway git repository with specs and test files."""
 
@@ -262,6 +273,67 @@ class Citations(ProjectCase):
         r = p.report()
         self.assertEqual([g["detail"]["criterion"] for g in gaps(r, "uncited")], ["AC-2"])
 
+class Delivery(ProjectCase):
+    """Which tasks deliver each criterion, from the Delivers lines in tasks.md."""
+
+    def test_each_criterion_lists_the_tasks_delivering_it(self):
+        """AC: traceability AC-2 (a task's Delivers line names its criteria)"""
+        # Arrange: three criteria; task 1 delivers AC-1 and AC-2, task 2 delivers AC-2 and AC-3
+        # Act: report on the spec
+        # Assert: AC-1 is delivered by task 1, AC-2 by tasks 1 and 2, AC-3 by task 2
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: y", "AC-3: z"),
+                          "specs/demo-spec/tasks.md": tasks((1, "AC-1, AC-2"), (2, "AC-2, AC-3"))})
+        r = p.report()
+        self.assertEqual([criterion(r, c)["tasks"] for c in ("AC-1", "AC-2", "AC-3")], [[1], [1, 2], [2]])
+        self.assertEqual(gaps(r, "undelivered"), [])
+
+    def test_a_criterion_no_task_delivers_is_reported(self):
+        """AC: traceability AC-2 (a criterion in no Delivers line is reported before sign-off)"""
+        # Arrange: two criteria, and tasks that only deliver the first
+        # Act: report on the spec
+        # Assert: one undelivered gap, naming AC-2
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: y"),
+                          "specs/demo-spec/tasks.md": tasks((1, "AC-1"))})
+        self.assertEqual([g["detail"]["criterion"] for g in gaps(p.report(), "undelivered")], ["AC-2"])
+
+    def test_a_removed_criterion_needs_no_task(self):
+        """A dropped criterion is history; no task should deliver it."""
+        # Arrange: AC-2 removed, and tasks delivering only AC-1
+        # Act: report on the spec
+        # Assert: no undelivered gap
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x", "AC-2: (removed) y"),
+                          "specs/demo-spec/tasks.md": tasks((1, "AC-1"))})
+        self.assertEqual(gaps(p.report(), "undelivered"), [])
+
+    def test_a_task_without_a_delivers_line_is_reported(self):
+        """A missing line must not quietly drop the task out of the coverage."""
+        # Arrange: task 1 delivers AC-1; task 2 has no Delivers line
+        # Act: report on the spec
+        # Assert: a gap names task 2 as delivering nothing it says
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": tasks((1, "AC-1"), (2, None))})
+        self.assertEqual([g["detail"]["task"] for g in gaps(p.report(), "no-delivers-line")], [2])
+
+    def test_a_delivers_line_naming_a_missing_criterion_is_reported(self):
+        """A typo in a Delivers line would otherwise leave the real criterion undelivered unnoticed."""
+        # Arrange: task 1 claims to deliver AC-7 of a spec with only AC-1
+        # Act: report on the spec
+        # Assert: a gap names task 1 and AC-7
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": tasks((1, "AC-1, AC-7"))})
+        self.assertEqual([g["detail"] for g in gaps(p.report(), "unknown-delivered")], [{"task": 1, "criterion": "AC-7"}])
+
+    def test_before_tasks_exist_nothing_is_reported_undelivered(self):
+        """Right after requirements are written there is no task file yet; that is not a gap."""
+        # Arrange: a spec with criteria and no tasks.md
+        # Act: report on the spec
+        # Assert: no undelivered gap, and every criterion's task list is empty
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x")})
+        r = p.report()
+        self.assertEqual(gaps(r, "undelivered"), [])
+        self.assertEqual(criterion(r, "AC-1")["tasks"], [])
+
+
 class UnknownCitations(ProjectCase):
     """Citations naming something that does not exist."""
 
@@ -347,6 +419,18 @@ class Skills(ProjectCase):
             text = (REPO / "skills" / rel).read_text()
             self.assertRegex(text, r"AC: [\w.-]+ AC-\d", rel)
             self.assertNotRegex(text, r"AC: R-\d", rel)
+
+    def test_the_task_skills_write_delivers_lines_and_use_the_report(self):
+        """AC: traceability AC-2 (ws.3-tasks writes the line; its coverage check comes from the script)"""
+        # Arrange: the shipped task-drafting and refine skills
+        # Act: read the task template, the coverage step and the refine instructions
+        # Assert: the template has a Delivers line, the coverage step runs ws-trace.py, and refine adds the line
+        drafting = (REPO / "skills" / "ws.3-tasks" / "SKILL.md").read_text()
+        refine = (REPO / "skills" / "ws.refine" / "SKILL.md").read_text()
+        self.assertGreaterEqual(drafting.count("- **Delivers**: AC-"), 2)
+        self.assertIn("ws-trace.py", drafting)
+        self.assertNotIn("AC COVERAGE", drafting)
+        self.assertIn("Delivers:", refine)
 
     def test_the_readme_lists_python_as_optional(self):
         """Adopters must know what the check needs and what happens without it."""

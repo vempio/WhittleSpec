@@ -72,7 +72,8 @@ For `[checkpoint]`/`[pair]`, add `**Focus**` naming ACs needing scrutiny. Rest i
 ```markdown
 ### Task 2 [pair]: Implement order state machine with persistence
 - [ ] **Goal**: Orders transition through states and survive restarts
-- **Focus**: ACs 1-2 (state transition rules, error semantics)
+- **Delivers**: AC-1, AC-2, AC-4
+- **Focus**: AC-1, AC-2 (state transition rules, error semantics)
 - **Touches**: src/order/states.py, src/order/repo.py, src/config/loader.py
 ```
 
@@ -84,8 +85,8 @@ Add at top of task file after Implementation Constraints:
 ## Involvement Summary
 | Task | Level | Focus | Rationale |
 |------|-------|-------|-----------|
-| 1 [pair] | pair | API contract (ACs 1-2) | Walking skeleton, sets contract |
-| 2 [checkpoint] | checkpoint | Migration (AC 3) | Verify before committing to schema |
+| 1 [pair] | pair | API contract (AC-1, AC-2) | Walking skeleton, sets contract |
+| 2 [checkpoint] | checkpoint | Migration (AC-3) | Verify before committing to schema |
 | 3 [autonomous] | autonomous | -- | Standard CRUD, established patterns |
 ```
 
@@ -113,20 +114,7 @@ Involvement is **not** presented here. There is exactly one sign-off gate, and i
 
 ### 5. Validate Sequencing
 
-**AC-to-task coverage (mandatory, first)**: For every AC / invariant / enumerated sub-bullet in `requirements.md` / `umbrella-requirements.md` within this slice's scope, name the task that makes it true. Produce the traceability table:
-
-```
-AC COVERAGE
-| requirements.md / umbrella-requirements.md ref | Covered by task |
-|------------------------------------------------|-----------------|
-| Cluster X AC 1                                 | Task 2          |
-| Cluster X AC 2                                 | Task 2          |
-| Invariant 3                                    | Task 4          |
-| Cluster Y AC 1 (a)                             | Task 5          |
-| Cluster Y AC 1 (b)                             | -- GAP --       |
-```
-
-Every AC maps to at least one task. `-- GAP --` = missing task (add one) or scope/spec drift (run `/ws.refine`). **Known LLM failure mode**: drafting tasks from plan-component boundaries and silently dropping ACs that live only in `requirements.md` / `umbrella-requirements.md`. Also: enumerated sub-bullets ("for each of N sites: (a) X, (b) Y") are N×K independent ACs — map each pair explicitly, not the parent bullet.
+**AC-to-task coverage (mandatory, first)**: Every task names the criteria it makes true in its `Delivers:` line (`AC-n` numbers from `requirements.md` / `umbrella-requirements.md`, see `ws.1-requirements` § Criterion numbers); every criterion in this slice's scope appears in at least one. Check it with `ws-trace.py` in the `ws._meta` skill directory (the sibling rule), run from the project root as `python3 …/ws-trace.py specs/<feature>`: present each criterion with its tasks, and every `undelivered`, `no-delivers-line` and `unknown-delivered` gap. An undelivered criterion = missing task (add one) or scope/spec drift (run `/ws.refine`). Without Python, build the same list by reading the `Delivers:` lines, and say that you did. **Known LLM failure mode**: drafting tasks from plan-component boundaries and silently dropping ACs that live only in `requirements.md` / `umbrella-requirements.md`. Also: an AC with enumerated sub-bullets ("for each of N sites: (a) X, (b) Y") stays one criterion; name in the task's Acceptance which sub-bullets it covers.
 
 Cross-check `plan.md` / `umbrella-plan.md` / `decisions.md` too: any prescriptive statement ("`_run_auto_continue` computes start_index from `next_step`") = implicit AC. Unmapped → add a task or remove the prescription.
 
@@ -241,7 +229,8 @@ Write to `tasks.md` (or `specs/<feature>/tasks.md`). Multi-slice: `tasks-<slice>
 
 ### Task 1 [pair]: [Name]
 - [ ] **Goal**: [achievement]
-- **Focus**: [ACs needing scrutiny -- omit for autonomous]
+- **Delivers**: AC-1, AC-2
+- **Focus**: [ACs needing scrutiny, e.g. AC-1 -- omit for autonomous]
 - **Touches**: [files]
 - **Depends on**: None
 - **Parallel**: yes (alongside Task 4)
@@ -256,6 +245,7 @@ Write to `tasks.md` (or `specs/<feature>/tasks.md`). Multi-slice: `tasks-<slice>
 
 ### Task 2 [autonomous]: [Name]
 - [ ] **Goal**: [achievement]
+- **Delivers**: AC-3
 - **Touches**: [files]
 - **Depends on**: Task 1
 - **Acceptance**:
