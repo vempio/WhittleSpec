@@ -407,7 +407,7 @@ class CompletionGate(ProjectCase):
         r = self.gate_project().run("specs/demo-spec", "--task", "1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         out = json.loads(r.stdout)
-        self.assertEqual(out["task"], {"id": 1, "blocking": []})
+        self.assertEqual((out["task"]["id"], out["task"]["blocking"]), (1, []))
         self.assertEqual([c["id"] for c in out["criteria"]], ["AC-1"])
 
     def test_a_criterion_without_a_citing_test_blocks(self):
@@ -633,6 +633,34 @@ class UnplannedFiles(ProjectCase):
         commit(specs.root, {"specs/demo-spec/requirements.md": requirements("AC-1: x"), "specs/demo-spec/tasks.md": tasks}, "spec")
         (p.root / "specs").symlink_to(specs.root / "specs")
         self.assertEqual([g["detail"]["task"] for g in gaps(p.report(), "unplanned-unchecked")], [1])
+
+
+class TaskFiles(ProjectCase):
+    """`--task N` lists the files the task's own commits changed, for the architecture check in the gate."""
+
+    def in_flight(self, started=True):
+        """Task 1, in flight since base: its own commits change src/a.py and src/b.py; another task's commit changes src/theirs.py."""
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: x"),
+                          "specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py"),
+                          "tests/test_a.py": "# CITE: demo-spec AC-1\ndef test_a(): pass\n"})
+        start = commit(p.root, {"README.txt": "base\n"}, "base")
+        extra = f"- **Started at**: {start}" if started else "- **Notes**: started without recording it"
+        commit(p.root, {"specs/demo-spec/tasks.md": "# Tasks\n\n" + task_entry(1, False, "src/a.py", extra)}, "task 1 started")
+        commit(p.root, {"src/a.py": "a\n"}, "task 1 work\n\nTask: demo-spec 1")
+        commit(p.root, {"src/theirs.py": "t\n"}, "other work\n\nTask: other-spec 2")
+        commit(p.root, {"src/b.py": "b\n", "src/a.py": "a2\n"}, "more task 1 work\n\nTask: demo-spec 1")
+        return p
+
+    def test_the_gate_lists_the_files_the_tasks_own_commits_changed(self):
+        # AC: architecture AC-10
+        r = self.in_flight().run("specs/demo-spec", "--task", "1")
+        self.assertEqual(json.loads(r.stdout)["task"]["files"], ["src/a.py", "src/b.py"])
+
+    def test_without_a_recorded_start_no_files_are_listed_and_the_report_says_why(self):
+        # AC: architecture AC-10
+        out = json.loads(self.in_flight(started=False).run("specs/demo-spec", "--task", "1").stdout)
+        self.assertEqual(out["task"]["files"], [])
+        self.assertIn("Started at", out["task"]["files_note"])
 
 
 class UnknownCitations(ProjectCase):

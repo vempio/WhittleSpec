@@ -60,3 +60,21 @@ Its exit code says what it found: 0 the model and the code agree, 1 they differ,
 itself is invalid and nothing was compared, 3 the model was not checked (no binding, or the tool
 unavailable, or the bound architecture document missing). "Not checked" is never reported as agreement. Unbound or `none`: no model is kept.
 <!-- /WS -->
+
+## The gate
+
+<!-- WS:IF-CONFIGURED architecture-model -->
+A task that changes how components connect changes the model in its own commits, so the model
+always describes the code as it is now. At the completion gate, the task's own files are the
+`files` list of `ws-trace.py <spec> --task <N>`: what the commits carrying its `Task:` trailer
+changed since its start. The gate therefore runs after the task's work is committed, and other
+sessions' uncommitted edits never count. `ws-arch.py check --files <those files>` marks each
+difference as caused by them or not: a missing relation one of them imports through; a stale
+relation whose source component one of them belongs to; an uncovered file among them; a broken
+reference when one of them is the architecture document or a model file. It exits 1 only for a
+caused difference; the task then adds the relation, removes the stale one, gives the file a
+component or fixes the reference, in a commit of its own, and runs the gate again. Differences
+other files cause belong to other work: they are listed, and never stop this task.
+`ws-status.py` carries the same differences for the spec's diagrams, split into those the spec's
+tasks caused and the rest.
+<!-- /WS -->

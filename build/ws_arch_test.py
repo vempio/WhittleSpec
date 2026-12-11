@@ -222,15 +222,15 @@ class Coverage(Case):
         p = self.project(model=model)
         code, report = p.check()
         self.assertEqual(code, 1)
-        self.assertEqual(report["uncovered"], ["src/evaluator/__init__.py", "src/evaluator/cards/__init__.py",
-                                               "src/evaluator/cards/kinds.py"])
+        self.assertEqual(report["uncovered"], [{"file": f} for f in ["src/evaluator/__init__.py",
+                                               "src/evaluator/cards/__init__.py", "src/evaluator/cards/kinds.py"]])
 
     def test_untracked_files_count_and_ignored_files_do_not(self):
         # AC: architecture AC-5
         p = self.project(files={".gitignore": "src/generated/\n"})
         p.write({"src/loose.py": "", "src/generated/out.py": ""})
         _, report = p.check()
-        self.assertEqual(report["uncovered"], ["src/loose.py"])
+        self.assertEqual(report["uncovered"], [{"file": "src/loose.py"}])
 
     def test_the_more_specific_folder_wins(self):
         # AC: architecture AC-5
@@ -373,6 +373,80 @@ class References(Case):
         code, out = p.text()
         self.assertIn("ARCHITECTURE.md:1", out)
         self.assertIn("rack", out)
+
+
+class TaskFiles(Case):
+    """AC-10: with the task's own files, the check marks which differences they cause and fails only on those."""
+
+    def test_missing_relation_from_a_task_file_is_caused_and_fails(self):
+        # AC: architecture AC-10
+        p = self.project(files={"src/evaluator/score.py": "from runner import main\n"})
+        code, report = p.check("--files", "src/evaluator/score.py")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["caused"], 1)
+        self.assertEqual([(m["from"], m["to"], m["caused"]) for m in report["missing"]], [("evaluator", "runner", True)])
+
+    def test_difference_from_another_file_is_reported_but_passes(self):
+        # AC: architecture AC-10
+        p = self.project(files={"src/evaluator/score.py": "from runner import main\n"})
+        code, report = p.check("--files", "src/runner/main.py")
+        self.assertEqual(code, 0)
+        self.assertEqual((report["state"], report["caused"]), ("differ", 0))
+        self.assertEqual([m["caused"] for m in report["missing"]], [False])
+
+    def test_stale_relation_is_caused_by_a_change_in_its_source_component(self):
+        # AC: architecture AC-10
+        p = self.project(files={"src/runner/main.py": "import os\n"})
+        code, report = p.check("--files", "src/runner/__init__.py")
+        self.assertEqual((code, report["stale"][0]["caused"]), (1, True))
+        code, report = p.check("--files", "src/evaluator/score.py")
+        self.assertEqual((code, report["stale"][0]["caused"]), (0, False))
+
+    def test_uncovered_file_is_caused_only_when_the_task_changed_it(self):
+        # AC: architecture AC-10
+        p = self.project(files={"src/loose.py": "", "src/other.py": ""})
+        code, report = p.check("--files", "src/loose.py")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["uncovered"], [{"file": "src/loose.py", "caused": True},
+                                               {"file": "src/other.py", "caused": False}])
+
+    def test_broken_reference_is_caused_by_a_change_to_the_rules_file_or_the_model(self):
+        # AC: architecture AC-11
+        # AC: architecture AC-10
+        p = self.project()
+        p.write({"WHITTLESPEC.md": BINDING.format(command=f"{sys.executable} fake-likec4.py") + "Rules: ARCHITECTURE.md\n",
+                 "ARCHITECTURE.md": "Claims go through [[rack]].\n"})
+        for changed, caused in (("ARCHITECTURE.md", True), ("context/architecture/model.c4", True), ("src/runner/main.py", False)):
+            code, report = p.check("--files", changed)
+            self.assertEqual((code, report["references"][0]["caused"]), (int(caused), caused), changed)
+
+    def test_no_files_means_no_task_was_given_and_every_difference_fails(self):
+        # AC: architecture AC-10
+        p = self.project(files={"src/evaluator/score.py": "from runner import main\n"})
+        code, report = p.check("--files")
+        self.assertEqual((code, report["caused"]), (0, 0))
+        code, report = p.check()
+        self.assertEqual(code, 1)
+        self.assertNotIn("caused", report)
+
+    def test_text_report_separates_the_tasks_differences_from_the_rest(self):
+        # AC: architecture AC-10
+        p = self.project(files={"src/evaluator/score.py": "from runner import main\n", "src/loose.py": ""})
+        r = subprocess.run([sys.executable, str(SCRIPT), "check", "--files", "src/loose.py"], cwd=p.root,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        caused, _, elsewhere = r.stdout.partition("Elsewhere")
+        self.assertIn("src/loose.py belongs to no component", caused)
+        self.assertIn("evaluator imports runner", elsewhere)
+
+    def test_text_report_says_so_when_the_files_cause_nothing(self):
+        # AC: architecture AC-10
+        p = self.project(files={"src/loose.py": ""})
+        r = subprocess.run([sys.executable, str(SCRIPT), "check", "--files", "src/runner/main.py"], cwd=p.root,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(r.stdout.startswith("No difference between model and code is caused by the given files."), r.stdout)
+        self.assertIn("src/loose.py belongs to no component", r.stdout.partition("Elsewhere")[2])
 
 
 @unittest.skipUnless(shutil.which("npx"), "npx missing: the real LikeC4 cannot run")

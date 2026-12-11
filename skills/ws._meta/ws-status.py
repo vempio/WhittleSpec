@@ -33,6 +33,9 @@ Output ("version": 1):
             name their item with '%% item <box>: <Touches entry>' (optionally '(task 2)' for part of
             a file); unknown_boxes name an item no task lists
   unshown   Touches entries no box of the spec's diagrams shows (empty when no diagram names items)
+  architecture  only when WHITTLESPEC.md binds an architecture model: ws-arch.py's check with the
+            files this spec's tasks' own commits changed. {state: agree | differ | invalid | not
+            checked, caused, differences [{kind, text, caused}], errors, why}
   tasks, neighbours, commit, tests, spec, generated, note
 
 Python 3 standard library only.
@@ -52,6 +55,9 @@ HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("ws_trace", HERE / "ws-trace.py")
 trace = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(trace)
+_spec = importlib.util.spec_from_file_location("ws_arch", HERE / "ws-arch.py")
+arch = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(arch)
 
 CODE_EXT = (".py", ".c", ".h", ".cpp", ".hpp", ".ts", ".tsx", ".js", ".go", ".rs", ".sh")
 
@@ -252,6 +258,20 @@ def shown(path, root):
     return str(path.relative_to(root)) if path.is_relative_to(root) else str(path)
 
 
+def architecture(root, spec, delivered):
+    """The architecture check with the files this spec's tasks changed; None when no model is bound."""
+    if not arch.bound(root):
+        return None
+    files = sorted({f for k, t in delivered.items() for f in trace.own_files(root, spec, k, t)["files"]})
+    try:
+        report = arch.check(root, files)
+    except arch.NotChecked as e:
+        return {"state": "not checked", "why": str(e)}
+    except arch.Invalid as e:
+        return {"state": "invalid", "errors": e.errors}
+    return {"state": report["state"], "caused": report["caused"], "differences": arch.described(report)}
+
+
 def status(spec_dir, junit=None):
     root = trace.project_root(spec_dir)
     r = subprocess.run([sys.executable, str(HERE / "ws-trace.py"), str(spec_dir)], capture_output=True, text=True)
@@ -359,6 +379,9 @@ def status(spec_dir, junit=None):
         "neighbours": neighbours(root, tracked, affected),
     }
     out["diagrams"], out["unshown"] = committed_diagrams(spec_dir, list(items))
+    model = architecture(root, report["spec"], delivered)
+    if model is not None:
+        out["architecture"] = model
     if not report["criteria"]:
         out["note"] = "this spec's criteria aren't numbered yet, so no test is linked to one; /ws.refine numbers them"
     return out

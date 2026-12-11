@@ -437,3 +437,51 @@ class UnplannedFiles(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArchitectureDifferences(Case):
+    """AC-10: the status carries the architecture check's differences, marked by whether this spec's tasks caused them."""
+
+    def model_project(self, command=None):
+        sys.path.insert(0, str(Path(__file__).parent))
+        import ws_arch_test as arch
+        p = self.project({**arch.CODE,
+                          "fake-likec4.py": arch.FAKE_LIKEC4,
+                          "fake-likec4.json": json.dumps({"validate": arch.VALID, "export": arch.AGREEING}),
+                          "WHITTLESPEC.md": arch.BINDING.format(command=command or f"{sys.executable} fake-likec4.py"),
+                          "specs/demo/requirements.md": requirements("AC-1: x"),
+                          "specs/demo/tasks.md": "# Tasks\n\n" + task(1, "AC-1", "src/evaluator/score.py")})
+        start = p.git("rev-parse", "--short", "HEAD")
+        p.commit("task 1 started", {"specs/demo/tasks.md": "# Tasks\n\n" + task(1, "AC-1", "src/evaluator/score.py",
+                                                                                     extra=f"- **Started at**: {start}\n")})
+        p.commit("task 1 work\n\nTask: demo 1", {"src/evaluator/score.py": "from runner import main\n"})
+        p.commit("other work\n\nTask: other 4", {"src/loose.py": ""})
+        return p
+
+    def test_differences_are_marked_caused_by_this_specs_tasks_or_not(self):
+        # AC: architecture AC-10
+        st = self.model_project().status()
+        arch = st["architecture"]
+        self.assertEqual((arch["state"], arch["caused"]), ("differ", 1))
+        self.assertEqual([(d["caused"], d["text"].split(",")[0]) for d in arch["differences"]],
+                         [(True, "evaluator imports runner"), (False, "src/loose.py belongs to no component")])
+
+    def test_a_project_without_a_model_has_no_architecture_entry(self):
+        # AC: architecture AC-10
+        p = self.project({"specs/demo/requirements.md": requirements("AC-1: x"),
+                          "specs/demo/tasks.md": "# Tasks\n\n" + task(1, "AC-1", "src/a.py")})
+        self.assertNotIn("architecture", p.status())
+
+    def test_a_model_that_cannot_be_checked_says_so(self):
+        # AC: architecture AC-8
+        st = self.model_project(command="no-such-likec4").status()
+        self.assertEqual(st["architecture"]["state"], "not checked")
+        self.assertIn("no-such-likec4", st["architecture"]["why"])
+
+    def test_a_bound_model_missing_a_line_is_not_checked_rather_than_absent(self):
+        # AC: architecture AC-8
+        p = self.model_project()
+        p.write({"WHITTLESPEC.md": "## Architecture model\nBinding: likec4\nModel: context/architecture/\n"})
+        st = p.status()
+        self.assertEqual(st["architecture"]["state"], "not checked")
+        self.assertIn("Code", st["architecture"]["why"])

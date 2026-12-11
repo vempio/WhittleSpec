@@ -245,7 +245,7 @@ at run time -- never defer loading a chapter because the work "might not need it
 | [`shaping.md`](shaping.md) | how much rigor, and how the work is cut | `ws.0-start`, `ws.1-requirements`, `ws.2-plan`, `ws.3-tasks`, `ws.refine`, `ws.init` |
 | [`executing.md`](executing.md) | what makes work done, and what refuses the claim | `ws.4-run`, `ws.9-retro`, `ws.review`, `ws.sweep`, `ws.fix` |
 | [`diagrams.md`](diagrams.md) | which diagrams a spec gets, what they hold, how they are reviewed and kept | `ws.1-requirements`, `ws.2-plan` |
-| [`architecture.md`](architecture.md) | what a project's architecture model holds, and how it is kept true to the code | `ws.status` |
+| [`architecture.md`](architecture.md) | what a project's architecture model holds, and how it is kept true to the code | `ws.4-run`, `ws.status` |
 | [`lifecycle.md`](lifecycle.md) | where artefacts live and how they age | `ws.1-requirements`, `ws.2-plan`, `ws.3-tasks`, `ws.9-retro`, `ws.refine`, `ws.review`, `ws.status`, `ws.spike`, `ws.init` |
 
 A skill loading fewer chapters than this table gives it is a defect, not a shortcut:

@@ -4,7 +4,7 @@ description: Execute a single task from the task file, enforcing constraints.
 ---
 # ws.4-run
 
-Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/executing.md`, `ws._meta/parallel-work.md`, `ws._meta/issue-tracking.md`.
+Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/executing.md`, `ws._meta/parallel-work.md`, `ws._meta/issue-tracking.md`, `ws._meta/architecture.md`.
 
 ## Purpose
 
@@ -209,6 +209,13 @@ COMPLETION EVIDENCE:
     `ws._meta/executing.md` § Walking-Skeleton Adversarial Pass.
     Unaddressed scenario = STOP: ACs missing (back to /ws.refine) or
     tests missing (extend before [x]).
+12. Architecture model (only when `ws-binding get architecture-model`
+    is bound; otherwise "N/A -- no model bound"): after line 10's
+    commit, run the check with the task's own files, as
+    `ws._meta/architecture.md` § The gate says, and show its output.
+    A difference those files cause = STOP: update the model in a
+    commit of this task, then re-run. Differences elsewhere are listed,
+    never a reason to stop. Not checked = "NOT CHECKED" and the reason.
 ```
 
 If you cannot fill in a line, say "NOT CHECKED" -- do not fabricate.

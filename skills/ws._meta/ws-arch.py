@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that a project's architecture model matches its code.
 
-Usage: python3 ws-arch.py check [--json]
+Usage: python3 ws-arch.py check [--json] [--files FILE...]
 
 Run from the project root. The `## Architecture model` section of WHITTLESPEC.md names the model and
 the code it covers:
@@ -32,7 +32,13 @@ file: `import a.b` and `from a import b` count a/b.py (or a/b/__init__.py), neve
 relative imports, imports inside functions and under TYPE_CHECKING count; other modules don't.
 Relations of other kinds (`flow`, ...) are never compared with the code.
 
-Exit: 0 model and code agree, 1 they differ, 2 the model is invalid (LikeC4 errors, or an entry
+With --files, the files a task changed (relative to the project root), each difference is marked
+"caused": true when those files cause it: a missing relation one of them imports through; a stale
+relation whose source component one of them belongs to; an uncovered file among them; a broken
+reference when one of them is the rules file or lies in the model folder. The check then fails
+only on caused differences, and reports the rest.
+
+Exit: 0 model and code agree (with --files: no difference is caused by those files), 1 they differ, 2 the model is invalid (LikeC4 errors, or an entry
 claimed twice; nothing compared), 3 not checked (no binding, LikeC4 unavailable). --json prints
 {"state": "agree"|"differ"|"invalid"|"not checked", ...}.
 
@@ -57,14 +63,25 @@ class Invalid(Exception):
         self.errors = errors
 
 
-def binding(root):
-    """{Model, Code, Command} from WHITTLESPEC.md's Architecture model section."""
+def section(root):
+    """The Architecture model section's 'Key: value' lines, or None when there is no such section."""
     record = root / "WHITTLESPEC.md"
     text = record.read_text() if record.is_file() else ""
-    section = re.search(r"^## Architecture model\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
-    if not section:
+    found = re.search(r"^## Architecture model\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return dict(re.findall(r"^(Binding|Model|Code|Command|Rules):\s*(.+?)\s*$", found.group(1), re.M)) if found else None
+
+
+def bound(root):
+    """Whether WHITTLESPEC.md binds an architecture model (a section whose Binding isn't none)."""
+    lines = section(root)
+    return lines is not None and lines.get("Binding", "none").strip("`") != "none"
+
+
+def binding(root):
+    """{Model, Code, Command, Rules} from WHITTLESPEC.md's Architecture model section."""
+    lines = section(root)
+    if lines is None:
         raise NotChecked("no '## Architecture model' section in WHITTLESPEC.md")
-    lines = dict(re.findall(r"^(Binding|Model|Code|Command|Rules):\s*(.+?)\s*$", section.group(1), re.M))
     if lines.get("Binding", "none").strip("`") == "none":
         raise NotChecked("the architecture model is bound to none")
     for key in ("Model", "Code", "Command"):
@@ -204,7 +221,7 @@ def references(root, cfg, model):
     return found
 
 
-def check(root):
+def check(root, changed=None):
     cfg = binding(root)
     model = load_model(root, cfg)
     claims = components(model)
@@ -232,11 +249,31 @@ def check(root):
         declared.add(pair)
     missing = [{"from": s, "to": t, "files": sorted(fs, key=lambda x: (x["file"], x["line"]))}
                for (s, t), fs in sorted(found.items()) if (s, t) not in declared]
-    uncovered = [f for f in files if not owner(f, claims)]
+    uncovered = [{"file": f} for f in files if not owner(f, claims)]
     refs = references(root, cfg, model)
     state = "differ" if missing or stale or uncovered or refs else "agree"
-    return {"state": state, "missing": missing, "stale": stale, "uncovered": uncovered, "references": refs,
-            "components": len(with_code), "files": len(files)}
+    report = {"state": state, "missing": missing, "stale": stale, "uncovered": uncovered, "references": refs,
+              "components": len(with_code), "files": len(files)}
+    if changed is not None:
+        mark(report, set(changed), claims, cfg)
+    return report
+
+
+def mark(report, changed, claims, cfg):
+    """Mark each difference caused or not by the changed files, and count the caused ones."""
+    owners = {owner(f, claims) for f in changed}
+    model = cfg["model"].rstrip("/") + "/"
+    touches_refs = any(f == cfg["rules"] or f.startswith(model) for f in changed)
+    for m in report["missing"]:
+        m["caused"] = any(f["file"] in changed for f in m["files"])
+    for r in report["stale"]:
+        r["caused"] = r["from"] in owners
+    for u in report["uncovered"]:
+        u["caused"] = u["file"] in changed
+    for r in report["references"]:
+        r["caused"] = touches_refs
+    report["caused"] = sum(d["caused"] for kind in ("missing", "stale", "uncovered", "references")
+                           for d in report[kind])
 
 
 def render(report):
@@ -250,20 +287,39 @@ def render(report):
         return "\n".join(lines)
     if state == "agree":
         return f"Model and code agree ({report['components']} components, {report['files']} files)."
-    lines = ["Model and code differ:"]
+    if "caused" not in report:
+        return "\n".join(["Model and code differ:", *differences(report, lambda d: True)])
+    lines = ([f"Model and code differ; {report['caused']} caused by the given files:",
+              *differences(report, lambda d: d["caused"])] if report["caused"]
+             else ["No difference between model and code is caused by the given files."])
+    rest = differences(report, lambda d: not d["caused"])
+    if rest:
+        lines += ["Elsewhere, not caused by them:", *rest]
+    return "\n".join(lines)
+
+
+def differences(report, keep):
+    return [f"  {d['text']}" for d in described(report) if keep(d)]
+
+
+def described(report):
+    """[{kind, text, caused?}] one per difference, in report order: missing, stale, uncovered, references."""
+    out = []
+    def add(kind, d, text):
+        out.append({"kind": kind, "text": text, **({"caused": d["caused"]} if "caused" in d else {})})
     for m in report["missing"]:
         first = m["files"][0]
         more = f" and {len(m['files']) - 1} more" if len(m["files"]) > 1 else ""
-        lines.append(f"  {m['from']} imports {m['to']}, which the model doesn't show: "
-                     f"{first['file']}:{first['line']} imports {first['imports']}{more}")
+        add("missing", m, f"{m['from']} imports {m['to']}, which the model doesn't show: "
+                          f"{first['file']}:{first['line']} imports {first['imports']}{more}")
     for s in report["stale"]:
-        lines.append(f"  the model's {s['from']} -[imports]-> {s['to']} is stale: {s['why']}")
-    for f in report["uncovered"]:
-        lines.append(f"  {f} belongs to no component")
+        add("stale", s, f"the model's {s['from']} -[imports]-> {s['to']} is stale: {s['why']}")
+    for u in report["uncovered"]:
+        add("uncovered", u, f"{u['file']} belongs to no component")
     for r in report["references"]:
         where = f"{r['in']}:{r['line']}" if "line" in r else f"the description of {r['in']}"
-        lines.append(f"  {where} refers to [[{r['reference']}]], which the model doesn't have")
-    return "\n".join(lines)
+        add("references", r, f"{where} refers to [[{r['reference']}]], which the model doesn't have")
+    return out
 
 
 def main(argv):
@@ -271,17 +327,23 @@ def main(argv):
         print(__doc__)
         return 0
     args = [a for a in argv if a != "--json"]
-    if args[:1] != ["check"] or len(args) != 1:
+    changed = None
+    if "--files" in args:
+        i = args.index("--files")
+        changed, args = args[i + 1:], args[:i]
+    if args != ["check"]:
         print(__doc__, file=sys.stderr)
         return 64
     root = Path.cwd()
     try:
-        report = check(root)
+        report = check(root, changed)
     except NotChecked as e:
         report = {"state": "not checked", "why": str(e)}
     except Invalid as e:
         report = {"state": "invalid", "errors": e.errors}
     print(json.dumps(report, indent=2) if "--json" in argv else render(report))
+    if report["state"] == "differ" and "caused" in report:
+        return 1 if report["caused"] else 0
     return {"agree": 0, "differ": 1, "invalid": 2, "not checked": 3}[report["state"]]
 
 

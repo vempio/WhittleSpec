@@ -26,7 +26,9 @@ ending in '/', or dotted Python modules, each optionally marked "(new)" or "(rem
 reads the mark; matching ignores it). Files under specs/ are never unplanned.
 
 With --task N (the completion gate in ws.4-run) the report holds only task N's criteria, plus
-"task": {"id", "blocking": [{"criterion", "reason"}]}. A criterion blocks when no test cites it, when
+"task": {"id", "blocking": [{"criterion", "reason"}], "files", "files_note"?}. "files" lists the files
+the task's own commits (by the rule above) changed from its Started at commit up to HEAD, for the
+architecture check; without a Started at line it is empty and "files_note" says why. A criterion blocks when no test cites it, when
 only placeholder tests cite it, or, for a criterion marked (demo), when no acceptance item of the task
 names it with a filled-in Demo. Exit 1 when anything blocks; exit 2 when the task is unknown or has
 no Delivers line. Whether the citing tests pass is the verification run's job, which the gate runs first. Exit 0 with a report; exit 2 when the spec can't be read.
@@ -526,14 +528,14 @@ def main(argv):
     if retrofit_mode:
         report["retrofit"] = retrofit(spec_dir, root)
     if task_arg is not None:
-        report = gate(report, delivered or {}, task_arg)
+        report = gate(report, delivered or {}, task_arg, root)
     json.dump(report, sys.stdout, indent=1)
     print()
     if task_arg is not None and report["task"]["blocking"]:
         sys.exit(1)
 
 
-def gate(report, delivered, task_arg):
+def gate(report, delivered, task_arg, root):
     """The report narrowed to one task, with what blocks its completion."""
     key = int(task_arg) if task_arg.isdigit() else task_arg
     if key not in delivered:
@@ -553,7 +555,19 @@ def gate(report, delivered, task_arg):
             blocking.append({"criterion": c["id"], "reason": "only placeholder tests cite it"})
     ids = {c["id"] for c in mine}
     gaps = [g for g in report["gaps"] if g["detail"].get("criterion") in ids or g["detail"].get("task") == key]
-    return {"spec": report["spec"], "criteria": mine, "gaps": gaps, "task": {"id": key, "blocking": blocking}}
+    task = {"id": key, "blocking": blocking, **own_files(root, report["spec"], key, entry)}
+    return {"spec": report["spec"], "criteria": mine, "gaps": gaps, "task": task}
+
+
+def own_files(root, spec, key, entry):
+    """{"files": [...]} the task's own commits changed since its start, or an empty list and a note."""
+    if not entry["started"]:
+        return {"files": [], "files_note": "the task has no Started at line, so its own commits can't be found"}
+    log = commits_between(root, entry["started"], "HEAD")
+    if log is None:
+        return {"files": [], "files_note": f"commit {entry['started']} not found in this repository"}
+    paths, prefixes = planned(root, entry["touches"])
+    return {"files": sorted({f for _, _, files, _ in task_commits(log, spec, key, paths, prefixes) for f in files})}
 
 
 if __name__ == "__main__":
