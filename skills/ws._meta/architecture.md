@@ -16,21 +16,47 @@ has to guess a relation. A project that keeps no model skips all of this.
 - **Relations** of two kinds. An `imports` relation says some file of one component imports a
   file of the other, and the check compares it with the code. Any other kind, such as `flow` for
   data passing through files on disk or over the network, says what the code cannot show, and
-  stays a matter of review.
+  stays a matter of review. A relation that is read from prose rather than from the code names in
+  its description where it was read.
+- **Everything about one component**: its nouns, ports, states, the facts it owns and the rules
+  that bind only it, in its description, with file and symbol names. A reference to another
+  component is written `[[id]]`, the component's full id.
+
+The project's architecture document keeps only what spans the whole system: placement rules,
+failure directions, how processes meet, vocabulary. It holds no per-component table and no code
+path, and it names components as `[[id]]`, so nothing is said in both places and the check finds
+a reference a renamed component left behind.
+
+## Building a first model
+
+1. Bind the model with its code folders, and let the check list every file as uncovered and every
+   cross-component import as missing; that list is the raw material.
+2. Group files into components along the nouns the architecture document already names, about
+   one component per noun; a component boundary every task crosses is too fine, one no task
+   crosses is too coarse.
+3. Draw the grouping as the path one unit of work takes through the components, and have the
+   user review it there before anything moves.
+4. Write the import relations the check lists, and add each data flow the prose describes, naming
+   its source.
+5. Move every per-component fact from the architecture document into its component's description
+   in one short step, rewrite what stays as `[[id]]` references, repoint the documents that cited
+   a moved section, and commit at once: other sessions may be editing the same document.
 
 ## The check
 
 <!-- WS:IF-CONFIGURED architecture-model -->
 Whether the project keeps a model, and where, is a binding: `ws-binding get architecture-model`,
-with `Model:`, `Code:` and `Command:` lines beneath it (`ws._meta/binding-setup.md`). With a model
+with `Model:`, `Code:` and `Command:` lines beneath it, and an optional `Rules:` line naming the
+architecture document (`ws._meta/binding-setup.md`). With a model
 bound, `ws-arch.py check`, beside this chapter, run from the project root, validates the model
 with its tool, reads every Python file under the code folders that git tracks or would track, and
-names three kinds of difference: an import between two components the model doesn't connect,
+names four kinds of difference: an import between two components the model doesn't connect,
 with the importing file and line; an `imports` relation nothing imports any more; a code file no
-component covers. An import counts when it resolves to a code file, wherever it sits in the file;
+component covers; an `[[id]]` reference, in the architecture document or a description, to a
+component the model doesn't have. An import counts when it resolves to a code file, wherever it sits in the file;
 importing a module never counts as importing its parent package.
 
 Its exit code says what it found: 0 the model and the code agree, 1 they differ, 2 the model
 itself is invalid and nothing was compared, 3 the model was not checked (no binding, or the tool
-unavailable). "Not checked" is never reported as agreement. Unbound or `none`: no model is kept.
+unavailable, or the bound architecture document missing). "Not checked" is never reported as agreement. Unbound or `none`: no model is kept.
 <!-- /WS -->

@@ -136,7 +136,7 @@ class Agreement(Case):
         code, report = p.check()
         self.assertEqual(code, 0, report)
         self.assertEqual(report["state"], "agree")
-        self.assertEqual((report["missing"], report["stale"], report["uncovered"]), ([], [], []))
+        self.assertEqual((report["missing"], report["stale"], report["uncovered"], report["references"]), ([], [], [], []))
 
     def test_standard_library_third_party_and_own_component_imports_are_not_connections(self):
         # AC: architecture AC-2
@@ -318,6 +318,61 @@ class NotChecked(Case):
         code, out = p.text()
         self.assertEqual(code, 3)
         self.assertIn("not checked", out)
+
+
+class References(Case):
+    """AC-11: a `[[component]]` reference to an element the model lacks is named, in the rules file and in descriptions."""
+
+    def rules(self, p, text):
+        p.write({"WHITTLESPEC.md": BINDING.format(command=f"{sys.executable} fake-likec4.py") + "Rules: ARCHITECTURE.md\n",
+                 "ARCHITECTURE.md": text})
+
+    def test_reference_in_the_rules_file_to_a_missing_component_is_named(self):
+        # AC: architecture AC-11
+        p = self.project()
+        self.rules(p, "# Rules\n\nScores come from [[evaluator]].\nClaims go through [[rack]], never around it.\n")
+        code, report = p.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["state"], "differ")
+        self.assertEqual(report["references"], [{"in": "ARCHITECTURE.md", "line": 4, "reference": "rack"}])
+
+    def test_references_to_existing_components_report_nothing(self):
+        # AC: architecture AC-11
+        p = self.project()
+        self.rules(p, "Scores come from [[evaluator]]; [[runner]] drives them.\n")
+        code, report = p.check()
+        self.assertEqual((code, report["references"]), (0, []))
+
+    def test_broken_link_in_a_description_is_named(self):
+        # AC: architecture AC-11
+        runner = {**component("runner", ["src/runner/"]), "description": {"md": "Hands cells to [[evaluator]] and [[judge]]."}}
+        model = export([runner, component("evaluator", ["src/evaluator/"])], [relation("r1", "runner", "evaluator")])
+        p = self.project(model=model)
+        code, report = p.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["references"], [{"in": "runner", "reference": "judge"}])
+
+    def test_without_a_rules_line_only_descriptions_are_read(self):
+        # AC: architecture AC-11
+        p = self.project(files={"ARCHITECTURE.md": "See [[nothing]].\n"})
+        code, report = p.check()
+        self.assertEqual((code, report["references"]), (0, []))
+
+    def test_missing_rules_file_is_not_checked(self):
+        # AC: architecture AC-11
+        p = self.project()
+        p.write({"WHITTLESPEC.md": BINDING.format(command=f"{sys.executable} fake-likec4.py") + "Rules: ARCHITECTURE.md\n"})
+        code, report = p.check()
+        self.assertEqual((code, report["state"]), (3, "not checked"))
+        self.assertIn("ARCHITECTURE.md", report["why"])
+
+    def test_text_report_names_the_reference_and_where(self):
+        # AC: architecture AC-11
+        p = self.project()
+        self.rules(p, "Claims go through [[rack]].\n")
+        code, out = p.text()
+        self.assertIn("ARCHITECTURE.md:1", out)
+        self.assertIn("rack", out)
 
 
 @unittest.skipUnless(shutil.which("npx"), "npx missing: the real LikeC4 cannot run")

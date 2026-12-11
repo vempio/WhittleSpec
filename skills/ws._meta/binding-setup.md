@@ -207,7 +207,8 @@ Whether the project keeps a model of its components and the relations between th
 change and a check compares with the code. Ask only whether it does. If so: `ws-binding set
 architecture-model "<tool>"`, then three lines beneath it: `Model:` the folder holding the model,
 `Code:` the code folders it covers (comma-separated; each is an import root), and `Command:` how to
-run the tool. `ws-arch.py check`, beside the accessor, reads them. Unbound or `none`: no model is
+run the tool; optionally `Rules:` naming the architecture document whose `[[id]]` references the
+check verifies. `ws-arch.py check`, beside the accessor, reads them. Unbound or `none`: no model is
 kept, and nothing compares one with the code.
 
 <!-- WS:EXAMPLE likec4-model -->
@@ -219,6 +220,7 @@ Binding: likec4
 Model: context/architecture/
 Code: src/
 Command: npx -y likec4@1.61.1
+Rules: ARCHITECTURE.md
 ```
 
 Pin the version: the check reads LikeC4's JSON output, and a new major version may change it.

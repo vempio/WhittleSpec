@@ -10,6 +10,8 @@ the code it covers:
     Model: context/architecture/        the folder holding the model's files
     Code: src/                          code folders, comma-separated; each is an import root
     Command: npx -y likec4@1.61.1       how to run LikeC4
+    Rules: ARCHITECTURE.md              optional: the file of system-wide rules, whose
+                                        [[component]] references are checked
 
 The check validates the model (`<Command> validate --json --no-layout <Model>`), exports it
 (`<Command> export json -o <file> <Model>`), reads every Python file under the code folders that git
@@ -19,6 +21,9 @@ tracks or would track, and compares:
              importing file, the imported file and the line
   stale      `imports` relations no file's import backs, or whose ends list no code
   uncovered  code files no component covers
+  references `[[id]]` references to an element the model lacks, in the rules file (with its line)
+             and in element descriptions (LikeC4 itself only warns about those); an id is the
+             element's full name, such as `bench.rack`
 
 A component is a model element with `metadata { code [...] }`: files, or folders ending in "/",
 relative to the project root. A file belongs to the component with the most specific entry; two
@@ -59,14 +64,15 @@ def binding(root):
     section = re.search(r"^## Architecture model\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not section:
         raise NotChecked("no '## Architecture model' section in WHITTLESPEC.md")
-    lines = dict(re.findall(r"^(Binding|Model|Code|Command):\s*(.+?)\s*$", section.group(1), re.M))
+    lines = dict(re.findall(r"^(Binding|Model|Code|Command|Rules):\s*(.+?)\s*$", section.group(1), re.M))
     if lines.get("Binding", "none").strip("`") == "none":
         raise NotChecked("the architecture model is bound to none")
     for key in ("Model", "Code", "Command"):
         if key not in lines:
             raise NotChecked(f"the Architecture model section has no '{key}:' line")
     return {"model": lines["Model"].strip("`"), "code": [c.strip(" `") for c in lines["Code"].split(",") if c.strip(" `")],
-            "command": shlex.split(lines["Command"].strip("`"))}
+            "command": shlex.split(lines["Command"].strip("`")),
+            "rules": lines["Rules"].strip("`") if "Rules" in lines else None}
 
 
 def likec4(root, cfg, *args):
@@ -178,6 +184,26 @@ def imports(root, path, modules):
     return found
 
 
+LINK = re.compile(r"\[\[([^\]\s]+)\]\]")
+
+
+def references(root, cfg, model):
+    """`[[id]]` references to elements the model lacks: rules file first, then descriptions."""
+    known = set(model.get("elements", {}))
+    found = []
+    if cfg["rules"]:
+        rules = root / cfg["rules"]
+        if not rules.is_file():
+            raise NotChecked(f"the rules file {cfg['rules']} named in WHITTLESPEC.md does not exist")
+        for n, line in enumerate(rules.read_text().splitlines(), 1):
+            found += [{"in": cfg["rules"], "line": n, "reference": r} for r in LINK.findall(line) if r not in known]
+    for eid, element in sorted(model.get("elements", {}).items()):
+        md = (element.get("description") or {}).get("md", "") if isinstance(element.get("description"), dict) \
+            else element.get("description") or ""
+        found += [{"in": eid, "reference": r} for r in LINK.findall(md) if r not in known]
+    return found
+
+
 def check(root):
     cfg = binding(root)
     model = load_model(root, cfg)
@@ -207,8 +233,9 @@ def check(root):
     missing = [{"from": s, "to": t, "files": sorted(fs, key=lambda x: (x["file"], x["line"]))}
                for (s, t), fs in sorted(found.items()) if (s, t) not in declared]
     uncovered = [f for f in files if not owner(f, claims)]
-    state = "differ" if missing or stale or uncovered else "agree"
-    return {"state": state, "missing": missing, "stale": stale, "uncovered": uncovered,
+    refs = references(root, cfg, model)
+    state = "differ" if missing or stale or uncovered or refs else "agree"
+    return {"state": state, "missing": missing, "stale": stale, "uncovered": uncovered, "references": refs,
             "components": len(with_code), "files": len(files)}
 
 
@@ -233,6 +260,9 @@ def render(report):
         lines.append(f"  the model's {s['from']} -[imports]-> {s['to']} is stale: {s['why']}")
     for f in report["uncovered"]:
         lines.append(f"  {f} belongs to no component")
+    for r in report["references"]:
+        where = f"{r['in']}:{r['line']}" if "line" in r else f"the description of {r['in']}"
+        lines.append(f"  {where} refers to [[{r['reference']}]], which the model doesn't have")
     return "\n".join(lines)
 
 
