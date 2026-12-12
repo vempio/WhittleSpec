@@ -168,6 +168,7 @@ New session or task switch: (1) state what you loaded, (2) load only relevant sc
 ### At Every Level
 
 - **Ask before assuming**: questions first, proposals second
+- **No silent defaults**: a question the user's reply leaves unanswered is asked once more, in one line with its default, before work goes on; it is never decided silently.
 - **Challenge vagueness**: "What do you mean by 'fast'?" / "Which users?"
 - **Surface assumptions**: make implicit knowledge explicit
 - **Concrete examples**: abstract -> specific scenarios
