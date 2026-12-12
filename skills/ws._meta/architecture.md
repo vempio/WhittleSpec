@@ -42,6 +42,24 @@ a reference a renamed component left behind.
    in one short step, rewrite what stays as `[[id]]` references, repoint the documents that cited
    a moved section, and commit at once: other sessions may be editing the same document.
 
+## Plans
+
+<!-- WS:IF-CONFIGURED architecture-model -->
+With a model bound, a plan states its change against the model in an `## Architecture change`
+table instead of a free-text components table: one row per change, `| added, changed or removed
+| element | what and why |`, the element named exactly as in the model, a component by its full
+id (`bench.rack`) and a relation as `source -[kind]-> target`. The *what and why* becomes the
+box's subtitle, so about eight words.
+
+`ws-arch.py diagram <spec-dir>`, run from the project root, prints the plan's *how it works*
+diagram: the changed components, the ends of every added or removed relation, and their direct
+neighbours up to about twelve boxes, grouped by where they live, with every relation between them
+and the plan's added and removed relations labelled. It refuses a table whose names don't fit the
+model: a changed or removed element the model lacks, an added one it already has, or a relation
+end that is neither. Once the tasks exist, it is run again: each box then names every `Touches:`
+entry inside its component, and the status colours the box by the least finished of them.
+<!-- /WS -->
+
 ## The check
 
 <!-- WS:IF-CONFIGURED architecture-model -->

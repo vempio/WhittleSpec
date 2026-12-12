@@ -7,6 +7,7 @@ and is skipped only when npx is missing. Run directly or through `make ws-test`
 (`build/ws-arch.test.sh`).
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -447,6 +448,142 @@ class TaskFiles(Case):
         self.assertEqual(r.returncode, 0)
         self.assertTrue(r.stdout.startswith("No difference between model and code is caused by the given files."), r.stdout)
         self.assertIn("src/loose.py belongs to no component", r.stdout.partition("Elsewhere")[2])
+
+
+PLAN = """\
+# Plan
+
+## Architecture change
+
+| Change | Element | What and why |
+|---|---|---|
+{rows}
+"""
+
+PLAN_MODEL = export(
+    [{"id": "app", "kind": "package", "title": "app"},
+     {**component("app.runner", ["src/runner/"]), "title": "Runner"},
+     {**component("app.evaluator", ["src/evaluator/"]), "title": "Evaluator"},
+     {**component("app.cards", ["src/evaluator/cards/"]), "title": "Cards"},
+     {"id": "lone", "kind": "package", "title": "lone"},
+     {**component("lone.island", ["src/island/"]), "title": "Island"}],
+    [relation("r1", "app.runner", "app.evaluator"), relation("r2", "app.cards", "app.evaluator"),
+     relation("r3", "app.evaluator", "app.runner", kind="flow")],
+)
+
+
+class PlanDiagram(Case):
+    """AC-9: the plan's change table, drawn from the model with the change marked."""
+
+    def plan(self, rows, tasks=None, model=PLAN_MODEL):
+        p = self.project(model=model, files={"src/island/__init__.py": ""})
+        files = {"specs/demo/plan.md": PLAN.format(rows="\n".join(rows))}
+        if tasks:
+            files["specs/demo/tasks.md"] = tasks
+        p.write(files)
+        return p
+
+    def diagram(self, p):
+        r = subprocess.run([sys.executable, str(SCRIPT), "diagram", "specs/demo"], cwd=p.root, capture_output=True, text=True)
+        return r.returncode, r.stdout, r.stderr
+
+    def test_changed_components_their_neighbours_and_the_changes_are_drawn(self):
+        # AC: architecture AC-9
+        p = self.plan(["| changed | `app.evaluator` | scores through the new judge |",
+                       "| added | `app.judge` | asks model judges |",
+                       "| added | `app.evaluator -[imports]-> app.judge` | evaluator calls it |"])
+        code, out, err = self.diagram(p)
+        self.assertEqual(code, 0, err)
+        self.assertIn('app_evaluator["<b>Evaluator</b><br/>scores through the new judge"]', out)
+        self.assertIn('app_judge["<b>judge</b><br/>asks model judges"]', out)
+        self.assertIn('app_runner["<b>Runner</b>"]', out)
+        self.assertIn('app_cards["<b>Cards</b>"]', out)
+        self.assertNotIn("lone_island", out)
+        self.assertIn("app_evaluator -->|added: imports| app_judge", out)
+        self.assertIn("app_runner --> app_evaluator", out)
+        self.assertIn("app_evaluator -.->|flow| app_runner", out)
+        self.assertIn("class app_evaluator changed", out)
+        self.assertIn("class app_judge new", out)
+        arrows = [l for l in out.splitlines() if re.match(r"^  \S+ (-->|-\.->)", l)]
+        added = arrows.index("  app_evaluator -->|added: imports| app_judge")
+        self.assertIn(f"  linkStyle {added} stroke:#3fb950,stroke-width:2px", out)
+        self.assertIn("class app_runner existing", out)
+
+    def test_arrows_between_two_unchanged_neighbours_are_left_out(self):
+        # AC: architecture AC-9
+        p = self.plan(["| changed | `app.evaluator` | x |"])
+        code, out, err = self.diagram(p)
+        self.assertEqual(code, 0, err)
+        self.assertIn("app_runner --> app_evaluator", out)
+        self.assertIn("app_cards --> app_evaluator", out)
+        p2 = self.plan(["| changed | `app.cards` | x |"],
+                       model=export([component("app.runner", ["src/runner/"]), component("app.evaluator", ["src/evaluator/"]),
+                                     component("app.cards", ["src/evaluator/cards/"])],
+                                    [relation("r1", "app.runner", "app.evaluator"), relation("r2", "app.cards", "app.evaluator"),
+                                     relation("r3", "app.cards", "app.runner")]))
+        code, out, err = self.diagram(p2)
+        self.assertIn("app_cards --> app_runner", out)
+        self.assertNotIn("app_runner --> app_evaluator", out)
+        self.assertIn('subgraph app["app"]', out)
+        self.assertIn("accDescr {", out)
+
+    def test_a_removed_relation_is_drawn_as_removed(self):
+        # AC: architecture AC-9
+        p = self.plan(["| removed | `app.cards -[imports]-> app.evaluator` | cards score alone |"])
+        code, out, err = self.diagram(p)
+        self.assertEqual(code, 0, err)
+        self.assertIn("app_cards -->|removed: imports| app_evaluator", out)
+        self.assertNotIn("app_cards --> app_evaluator", out)
+        self.assertIn("class app_cards changed", out)
+        self.assertIn("class app_evaluator existing", out)
+
+    def test_names_the_model_lacks_or_already_has_are_refused(self):
+        # AC: architecture AC-9
+        cases = {"| changed | `app.judge` | x |": "app.judge",
+                 "| added | `app.runner` | x |": "app.runner",
+                 "| added | `app.runner -[imports]-> app.ghost` | x |": "app.ghost",
+                 "| renamed | `app.runner` | x |": "renamed"}
+        for row, named in cases.items():
+            code, out, err = self.diagram(self.plan([row]))
+            self.assertEqual(code, 2, row)
+            self.assertIn(named, err, row)
+
+    def test_a_plan_without_a_change_table_is_refused(self):
+        # AC: architecture AC-9
+        p = self.plan([])
+        p.write({"specs/demo/plan.md": "# Plan\n\nNo table here.\n"})
+        code, out, err = self.diagram(p)
+        self.assertEqual(code, 2)
+        self.assertIn("Architecture change", err)
+
+    def test_neighbours_beyond_twelve_boxes_are_left_out_and_counted(self):
+        # AC: architecture AC-9
+        comps = [{"id": "app", "kind": "package", "title": "app"}, component("app.hub", ["src/hub/"])]
+        rels = []
+        for i in range(15):
+            comps.append(component(f"app.n{i:02}", [f"src/n{i:02}/"]))
+            rels.append(relation(f"r{i}", f"app.n{i:02}", "app.hub"))
+        comps.append(component("app.second", ["src/second/"]))
+        rels += [relation("s1", "app.n14", "app.second"), relation("s2", "app.n13", "app.second")]
+        p = self.plan(["| changed | `app.hub` | x |", "| changed | `app.second` | y |"], model=export(comps, rels))
+        code, out, err = self.diagram(p)
+        self.assertEqual(code, 0, err)
+        boxes = set(re.findall(r"^    (app_\w+)\[", out, re.M))
+        self.assertEqual(len(boxes), 12)
+        self.assertTrue({"app_hub", "app_second", "app_n13", "app_n14"} <= boxes, boxes)
+        self.assertIn("5 more neighbours are left out", out)
+
+    def test_each_box_names_the_touches_entries_its_component_covers(self):
+        # AC: architecture AC-9
+        tasks = ("# Tasks\n\n### Task 1 [autonomous]: x\n\n- [ ] **Goal**: x\n- **Delivers**: AC-1\n"
+                 "- **Touches**: src/evaluator/score.py, src/evaluator/cards/kinds.py (new), src/evaluator/, "
+                 "src/island/__init__.py, docs/x.md\n")
+        p = self.plan(["| changed | `app.evaluator` | x |"], tasks=tasks)
+        code, out, err = self.diagram(p)
+        self.assertEqual(code, 0, err)
+        items = re.findall(r"^  %% item (\w+): (.+)$", out, re.M)
+        self.assertEqual(sorted(items), [("app_cards", "src/evaluator/cards/kinds.py"),
+                                         ("app_evaluator", "src/evaluator/"), ("app_evaluator", "src/evaluator/score.py")])
 
 
 @unittest.skipUnless(shutil.which("npx"), "npx missing: the real LikeC4 cannot run")

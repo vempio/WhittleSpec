@@ -4,7 +4,7 @@ description: Level 3 — Break plan into sequenced, atomic work units.
 ---
 # ws.3-tasks
 
-Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`, `ws._meta/parallel-work.md`, `ws._meta/issue-tracking.md`.
+Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`, `ws._meta/parallel-work.md`, `ws._meta/issue-tracking.md`, `ws._meta/architecture.md`.
 
 ## Purpose
 
@@ -78,6 +78,10 @@ For `[checkpoint]`/`[pair]`, add `**Focus**` naming ACs needing scrutiny. Rest i
 ```
 
 `Touches:` holds comma-separated entries, each a repository path, a directory ending in `/`, or a dotted module (`order.states`), marked `(new)` when the task creates it or `(removed)` when it deletes it (unmarked: changed); `ws-trace.py` compares it with the files the task's commits changed, and diagrams colour each entry's box by its mark.
+
+<!-- WS:IF-CONFIGURED architecture-model -->
+**With an architecture model** bound: once the `Touches:` lines are written, regenerate the plan's *how it works* diagram (`ws._meta/architecture.md` § Plans), so each component's box names the entries it covers and the status colours it; replace it in the spec's `diagrams.md` and the viewer.
+<!-- /WS -->
 
 #### Involvement Summary Table
 

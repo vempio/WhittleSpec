@@ -22,7 +22,9 @@ than a missing one.
     (directory, package, repository), with few or no arrows. The status colours these boxes,
     and the task buttons light up what each task delivers.
   - *How it works*: only the parts on the changed path, with arrows for the data and calls
-    flowing between them, laid out mostly in one direction.
+    flowing between them, laid out mostly in one direction. In a project that keeps an
+    architecture model, it is generated from the model instead of drawn, and its arrows are
+    checked against the code (`architecture.md` § Plans).
 - **On request**: any diagram the user asks for, at any step. A kind of diagram asked for in
   more than one spec is added to this list at the retro.
 
@@ -44,9 +46,9 @@ item's state, its kind of change (from the `(new)` or `(removed)` mark on its `T
 entry), the criteria with their tests and results, unplanned files, and whether the test
 results are stale. They come from the status (§ Status), regenerated each time.
 
-The arrows repeat what the plan says about data flow, and nothing checks that the two agree.
-When a refine changes the plan's data flow, the *how it works* diagram is redrawn in the same
-change.
+The arrows repeat what the plan says about data flow, and nothing checks that the two agree,
+unless the diagram is generated from an architecture model. When a refine changes the plan's
+data flow, the *how it works* diagram is redrawn, or regenerated, in the same change.
 
 ## Boxes, size and colour
 

@@ -2,6 +2,7 @@
 """Check that a project's architecture model matches its code.
 
 Usage: python3 ws-arch.py check [--json] [--files FILE...]
+       python3 ws-arch.py diagram <spec-dir>
 
 Run from the project root. The `## Architecture model` section of WHITTLESPEC.md names the model and
 the code it covers:
@@ -41,6 +42,20 @@ only on caused differences, and reports the rest.
 Exit: 0 model and code agree (with --files: no difference is caused by those files), 1 they differ, 2 the model is invalid (LikeC4 errors, or an entry
 claimed twice; nothing compared), 3 not checked (no binding, LikeC4 unavailable). --json prints
 {"state": "agree"|"differ"|"invalid"|"not checked", ...}.
+
+diagram prints the Mermaid source of a plan's *how it works* diagram, drawn from the model and the
+'## Architecture change' table in <spec-dir>/plan.md. Each row is | added, changed or removed |
+`element` | what and why |, the element a component id (`bench.rack`) or a relation
+(`bench.cell -[imports]-> bench.rack`). It draws the changed components and their direct
+neighbours, up to twelve boxes (neighbours connected to the most changed components first; the
+description counts those left out), grouped by their parent element, with every relation between
+a changed component and a shown one (none between two unchanged neighbours): imports solid, other
+kinds dashed and labelled with their kind, the table's added and removed relations labelled and
+coloured so. The importing end of an added or
+removed relation counts as changed; its other end is always shown. With a
+tasks.md, each box gets a `%% item` line for every Touches entry its component covers. Exit 2 with
+the reasons when the table is missing, or names a changed or removed element the model lacks, an
+added one it already has, or a relation whose end is neither in the model nor added.
 
 Python 3 standard library only.
 """
@@ -322,10 +337,167 @@ def described(report):
     return out
 
 
+MAX_BOXES = 12
+ROW = re.compile(r"^\|\s*([^|]+?)\s*\|\s*`?([^|`]+?)`?\s*\|\s*([^|]*?)\s*\|\s*$")
+RELATION = re.compile(r"^(\S+)\s+-\[(\w+)\]->\s+(\S+)$")
+CLASSES = {"new": "stroke:#3fb950,stroke-width:2px", "changed": "stroke:#d4a72c,stroke-width:2px",
+           "removed": "stroke:#f85149,stroke-width:2px,stroke-dasharray:4 3", "existing": "stroke:#6a6a72,stroke-width:1px"}
+KIND = {"added": "new", "changed": "changed", "removed": "removed"}
+
+
+def change_table(plan):
+    """[(change, element, text)] from the plan's '## Architecture change' table, or None."""
+    text = plan.read_text() if plan.is_file() else ""
+    found = re.search(r"^## Architecture change\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not found:
+        return None
+    rows = [ROW.match(line.strip()) for line in found.group(1).splitlines() if line.strip().startswith("|")]
+    rows = [r.groups() for r in rows if r]
+    return [r for r in rows if r[0].lower() != "change" and not set(r[0]) <= set("-: ")]
+
+
+def box(eid):
+    return re.sub(r"\W", "_", eid)
+
+
+def touches(spec_dir):
+    """Every Touches entry of the spec's tasks, marks such as '(new)' removed."""
+    tasks = spec_dir / "tasks.md"
+    if not tasks.is_file():
+        return []
+    out = []
+    for line in re.findall(r"^- \*\*Touches\*\*:\s*(.+)$", tasks.read_text(), re.M):
+        for entry in line.split(","):
+            entry = re.sub(r"\s*\((new|removed)\)\s*$", "", entry.strip(" `")).strip(" `")
+            if entry and entry not in out:
+                out.append(entry)
+    return out
+
+
+def diagram(root, spec_dir):
+    cfg = binding(root)
+    model = load_model(root, cfg)
+    claims = components(model)
+    rows = change_table(spec_dir / "plan.md")
+    if rows is None:
+        raise Invalid([{"message": f"{spec_dir / 'plan.md'} has no '## Architecture change' table", "file": None, "line": None}])
+    elements = model.get("elements", {})
+    relations = {(r["source"].get("model"), r.get("kind"), r["target"].get("model")) for r in model.get("relations", {}).values()}
+    errors, changed, added_rel, removed_rel, texts = [], {}, set(), set(), {}
+    for change, element, text in rows:
+        kind = change.lower()
+        if kind not in KIND:
+            errors.append(f"'{change}' for {element} is not added, changed or removed")
+            continue
+        rel = RELATION.match(element.strip())
+        if rel:
+            triple = (rel.group(1), rel.group(2), rel.group(3))
+            if kind == "added" and triple in relations:
+                errors.append(f"{element} is added, but the model already has it")
+            elif kind in ("changed", "removed") and triple not in relations:
+                errors.append(f"{element} is {kind}, but the model doesn't have it")
+            (added_rel if kind == "added" else removed_rel if kind == "removed" else set()).add(triple)
+            continue
+        eid = element.strip()
+        if kind == "added" and eid in elements:
+            errors.append(f"{eid} is added, but the model already has it")
+        elif kind != "added" and eid not in elements:
+            errors.append(f"{eid} is {kind}, but the model doesn't have it")
+        changed[eid] = KIND[kind]
+        texts[eid] = text
+    known = set(elements) | {e for e, k in changed.items() if k == "new"}
+    for s, _, t in added_rel:
+        for end in (s, t):
+            if end not in known:
+                errors.append(f"{end}, an end of an added relation, is neither in the model nor added")
+    if errors:
+        raise Invalid([{"message": e, "file": None, "line": None} for e in errors])
+
+    forced = []
+    for s_, kind, t in added_rel | removed_rel:
+        changed.setdefault(s_, "changed")  # its code gains or loses the import
+        forced.append(t)
+    edges = (relations - removed_rel) | added_rel
+    links = {}
+    for s, _, t in edges | removed_rel:
+        for a, b in ((s, t), (t, s)):
+            if a in changed and b not in changed:
+                links.setdefault(b, set()).add(a)
+    ends = [t for t in dict.fromkeys(forced) if t not in changed]
+    ranked = [n for n in sorted(links, key=lambda n: (-len(links[n]), n)) if n not in ends]
+    room = max(MAX_BOXES - len(changed) - len(ends), 0)
+    shown = list(changed) + ends + ranked[:room]
+    left_out = len(ranked) - len(ranked[:room])
+
+    title = lambda eid: (elements.get(eid) or {}).get("title") or eid.rpartition(".")[2]
+    parent = lambda eid: eid.rpartition(".")[0]
+    lines = ["flowchart LR", "  accDescr {",
+             f"    What you are looking at: the components the plan of {spec_dir.name} adds, changes or removes in the "
+             "architecture model, with the components directly connected to them, grouped by where they live. A solid "
+             "arrow is an import, a dashed one data passing another way; the plan's added and removed relations say so "
+             "on the arrow." + (f" {left_out} more neighbours are left out to keep it readable." if left_out else ""),
+             "",
+             f"    Plan for {spec_dir.name}, drawn from the architecture model and the plan's change table.", "  }"]
+    covered = {}
+    for entry in touches(spec_dir):
+        if entry.startswith(("~", "/")):
+            continue
+        comp = owner(entry, claims) or (owner(entry.rstrip("/") + "/", claims) if entry.endswith("/") else None)
+        if comp in shown:
+            covered.setdefault(comp, []).append(entry)
+    for comp in shown:
+        for entry in covered.get(comp, []):
+            lines.append(f"  %% item {box(comp)}: {entry}")
+    groups = {}
+    for eid in shown:
+        groups.setdefault(parent(eid), []).append(eid)
+    for group, members in groups.items():
+        if group:
+            lines += [f'  subgraph {box(group)}["{title(group)}"]', "    direction TB"]
+        for eid in members:
+            sub = f"<br/>{texts[eid]}" if texts.get(eid) else ""
+            lines.append(f'    {box(eid)}["<b>{title(eid)}</b>{sub}"]')
+        if group:
+            lines.append("  end")
+    link_styles = {}
+    for s, kind, t in sorted(edges | removed_rel):
+        if s not in shown or t not in shown or (s not in changed and t not in changed):
+            continue
+        mark = "added" if (s, kind, t) in added_rel else "removed" if (s, kind, t) in removed_rel else ""
+        arrow = "-->" if kind == "imports" else "-.->"
+        label = f"{mark}: {kind}" if mark else ("" if kind == "imports" else kind)
+        if mark:
+            link_styles.setdefault(mark, []).append(sum(1 for x in lines if re.match(r"^  \S+ (-->|-\.->)", x)))
+        lines.append(f"  {box(s)} {arrow}|{label}| {box(t)}" if label else f"  {box(s)} {arrow} {box(t)}")
+    for mark, idx in link_styles.items():
+        colour = CLASSES["new" if mark == "added" else "removed"].split(",")[0]
+        lines.append(f"  linkStyle {','.join(map(str, idx))} {colour},stroke-width:2px")
+    for name, style in CLASSES.items():
+        lines.append(f"  classDef {name} {style}")
+    for eid in shown:
+        lines.append(f"  class {box(eid)} {changed.get(eid, 'existing')}")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv):
     if argv[:1] in (["--help"], ["-h"]):
         print(__doc__)
         return 0
+    if argv[:1] == ["diagram"]:
+        if len(argv) != 2:
+            print(__doc__, file=sys.stderr)
+            return 64
+        try:
+            print(diagram(Path.cwd(), Path(argv[1])), end="")
+            return 0
+        except NotChecked as e:
+            print(f"Architecture model not checked: {e}", file=sys.stderr)
+            return 3
+        except Invalid as e:
+            print("The plan's change table doesn't fit the model:", file=sys.stderr)
+            for x in e.errors:
+                print(f"  {x['message']}", file=sys.stderr)
+            return 2
     args = [a for a in argv if a != "--json"]
     changed = None
     if "--files" in args:

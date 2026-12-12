@@ -4,7 +4,7 @@ description: Level 2 — Define HOW at structural level, including vertical slic
 ---
 # ws.2-plan
 
-Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`, `ws._meta/parallel-work.md`, `ws._meta/diagrams.md`.
+Load shared context: `ws._meta/SKILL.md` — the sibling skill in the same skills directory this skill loaded from (resolves under any clone name, install location, or skills-root override). Also load: `ws._meta/shaping.md`, `ws._meta/lifecycle.md`, `ws._meta/parallel-work.md`, `ws._meta/diagrams.md`, `ws._meta/architecture.md`.
 
 ## Purpose
 
@@ -116,6 +116,10 @@ Both passes come from `ws._meta` and are not optional.
 Also check against `ws._meta/shaping.md` §Artefact size ceilings for `plan.md` / `umbrella-plan.md`. Past the hard cap, re-run `/ws.0-start` — the level was wrong.
 
 Then the **plan diagrams** (`ws._meta/diagrams.md`): draw *what changes* and *how it works* from the plan and the items the tasks will name, have the user review them, and commit them in the spec's `diagrams.md` with the plan. Drawing them often exposes a component the plan forgot or a flow it contradicts; fix the plan, not just the diagram.
+
+<!-- WS:IF-CONFIGURED architecture-model -->
+**With an architecture model** (`ws-binding get architecture-model` bound): the *Components* table becomes an *Architecture change* table naming model elements, and the *how it works* diagram is generated from the model rather than drawn (`ws._meta/architecture.md` § Plans). When the generator refuses the table, fix the names in the table, not the generator's output.
+<!-- /WS -->
 
 ### Readiness checklist
 
