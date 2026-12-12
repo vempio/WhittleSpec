@@ -73,10 +73,11 @@ def project_root(spec_dir):
 
 
 def criteria_section(path):
-    """The bullet lines of the Acceptance criteria section, in order.
+    """The bullets of the Acceptance criteria section, in order, each with its wrapped lines joined.
 
     The section runs from its heading to the next heading of the same or a higher level; subheadings
-    inside it (a long section grouped by theme) don't end it.
+    inside it (a long section grouped by theme) don't end it. An indented line after a bullet
+    continues it, as long criteria are wrapped.
     """
     out, level = [], None
     for line in path.read_text().splitlines():
@@ -89,6 +90,8 @@ def criteria_section(path):
             continue
         if level is not None and line.startswith("- "):
             out.append(line)
+        elif level is not None and out and line[:1] in (" ", "\t") and line.strip():
+            out[-1] += " " + line.strip()
     return out
 
 

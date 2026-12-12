@@ -92,6 +92,20 @@ class Criteria(ProjectCase):
         self.assertEqual([c["id"] for c in r["criteria"]], ["AC-1", "AC-2", "AC-3"])
         self.assertFalse(any(c["removed"] or c["demo"] for c in r["criteria"]))
 
+    def test_a_criterion_wrapped_over_indented_lines_is_read_whole(self):
+        """A long criterion is wrapped onto indented continuation lines; its text is all of them."""
+        # Arrange: AC-1 wrapped over three lines, then AC-2 on one line
+        # Act: report on the spec, and list its criteria for a retrofit
+        # Assert: AC-1's text joins the three lines with single spaces; AC-2 is unaffected
+        p = self.project({"specs/demo-spec/requirements.md": requirements(
+            "AC-1: Given a model, When the agent builds\n  the first one, Then every component lists\n  the files it covers.",
+            "AC-2: Given c, then d.")})
+        r = p.report()
+        self.assertEqual([c["text"] for c in r["criteria"]],
+                         ["Given a model, When the agent builds the first one, Then every component lists the files it covers.",
+                          "Given c, then d."])
+        self.assertEqual(gaps(r, "unparsable"), [])
+
     def test_criteria_under_subheadings_of_the_criteria_section_are_listed(self):
         """A long criteria section is often grouped under its own subheadings; they don't end it."""
         # Arrange: '## Acceptance criteria' holding AC-1, then '### Reporting' holding AC-2,
