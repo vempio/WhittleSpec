@@ -22,7 +22,9 @@ than a missing one.
     (directory, package, repository), with few or no arrows. The status colours these boxes,
     and the task buttons light up what each task delivers.
   - *How it works*: only the parts on the changed path, with arrows for the data and calls
-    flowing between them, laid out mostly in one direction. In a project that keeps an
+    flowing between them, laid out mostly in one direction. Every arrow is labelled with what
+    passes along it ("the judge's reply", "the score record"), so the path reads without the
+    spec. In a project that keeps an
     architecture model, it is generated from the model instead of drawn, and its arrows are
     checked against the code (`architecture.md` § Plans).
 - **On request**: any diagram the user asks for, at any step. A kind of diagram asked for in
@@ -52,10 +54,13 @@ data flow, the *how it works* diagram is redrawn, or regenerated, in the same ch
 
 ## Boxes, size and colour
 
-- Each box: a short bold title, and a subtitle of about eight words. The full description of
+- Each box: a short title, and a subtitle of about eight words. Both are plain words a reader
+  understands without having read the spec: no shorthand the spec coined, and no identifier
+  (a field, a function, a file name) unless the box is that item. The full description of
   a new or changed box comes from the spec -- the task naming it, the plan's component row --
   and of a decision box from the decision's plain-language paragraph; the viewer shows it on
-  hover. Unchanged boxes are context and get no description unless asked for.
+  hover, but only for a box that names its item, so a box without one carries its meaning in
+  its own words. Unchanged boxes are context and get no description unless asked for.
 - About twelve boxes in a diagram with arrows. Beyond that, split by question: two readable
   diagrams beat one tangled one. *What changes* has no arrows and shows every item however
   many there are; lay its groups side by side as columns (`flowchart LR`, `direction TB` inside
