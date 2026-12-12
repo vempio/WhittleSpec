@@ -21,5 +21,5 @@ Binding: automated check plus a demo; a check alone is never sufficient
 ## Diagram viewer
 Binding: flow
 
-Flow (the published version that adds status colouring), reached through its `create_diagram` / `update_diagram`
+Flow with status colouring (https://github.com/vempio/flow), reached through its `create_diagram` / `update_diagram`
 tools; the status for a diagram goes to `.flow/status/<diagram id>.json`.

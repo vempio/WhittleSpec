@@ -85,7 +85,7 @@ a preview's layout tangles large ones.
 <!-- /WS -->
 
 <!-- WS:EXAMPLE flow-viewer -->
-With Flow bound, the agent draws with its `create_diagram` and `update_diagram` tools, comments
+With Flow (https://github.com/vempio/flow) bound, the agent draws with its `create_diagram` and `update_diagram` tools, comments
 arrive in the session when the user sends them, and the status for a diagram is the file
 `.flow/status/<diagram id>.json` in the project.
 <!-- /WS -->
