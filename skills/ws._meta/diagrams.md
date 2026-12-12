@@ -39,9 +39,16 @@ The diagram holds only what nothing else holds:
   `Touches:` line writes it. A box showing part of a file narrows it with `(task 2)`, and may
   give that part's own change, `(task 3, removed)`;
 - the data-flow arrows;
-- which tasks deliver a process step: `%% step <box>: tasks 1, 2`;
+- which tasks deliver a step, in a process diagram or a *how it works* diagram:
+  `%% step <box>: tasks 1, 2`;
 - an `accDescr { ... }` block: what the reader is looking at, their goal, what the change
   gives them, and whether it shows today's state or a plan, naming the spec.
+
+Every task shows in every diagram of its spec, so pressing a task lights up what it changes:
+some box names an item the task's `Touches:` line lists, or a step the task delivers. A *how
+it works* box that stands for one item names it like a *what changes* box does; one that
+stands for a step several items share names the tasks that deliver it. A task no box shows
+is drawn in, or the diagram is missing part of the change.
 
 Everything that moves as the work moves is derived and never written into the diagram: each
 item's state, its kind of change (from the `(new)` or `(removed)` mark on its `Touches:`
@@ -90,9 +97,9 @@ a preview's layout tangles large ones.
 <!-- /WS -->
 
 <!-- WS:EXAMPLE flow-viewer -->
-With Flow (https://github.com/vempio/flow) bound, the agent draws with its `create_diagram` and `update_diagram` tools, comments
-arrive in the session when the user sends them, and the status for a diagram is the file
-`.flow/status/<diagram id>.json` in the project.
+With Flow (https://github.com/vempio/flow) bound, the agent draws with its `create_diagram`
+and `update_diagram` tools, comments arrive in the session when the user sends them, and the
+status for a diagram is the file `.flow/status/<diagram id>.json` in the project.
 <!-- /WS -->
 
 ## Status
@@ -103,5 +110,5 @@ file>`. It runs no tests: results come from the JUnit files the verification bin
 `Results:` line names.
 
 It also reports where the committed diagrams disagree with the tasks: boxes naming an item no
-task lists, and listed items no box shows. Fix either the diagram or the `Touches:` line
-before asking for approval. Without Python, diagrams stay uncoloured and unchecked; say so.
+task lists, listed items no box shows, and, per diagram, tasks no box shows. Fix either the
+diagram or the `Touches:` line before asking for approval. Without Python, diagrams stay uncoloured and unchecked; say so.

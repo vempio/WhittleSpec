@@ -369,7 +369,7 @@ class CommittedDiagrams(Case):
                               '  C["c"]', "  %% item C: src/c/", '  Ctx["existing code"]'))
         st = p.status()
         self.assertEqual(st["diagrams"], [{"title": "demo: structure", "asked_for": "the plan's structure diagram", "boxes": 3,
-                                           "unknown_boxes": [{"box": "Z", "item": "src/z.py"}]}])
+                                           "unknown_boxes": [{"box": "Z", "item": "src/z.py"}], "dark_tasks": []}])
         self.assertEqual(st["unshown"], ["src/b.py"])
 
     def test_a_box_showing_part_of_a_file_names_the_file(self):
@@ -392,6 +392,31 @@ class CommittedDiagrams(Case):
         # AC: diagrams AC-4
         p = self.spec(diagram("demo: steps", "what the operator does", "  %% step S1: task 1"))
         self.assertEqual(p.status()["unshown"], [])
+
+    def test_a_task_no_box_of_a_diagram_shows_is_reported_for_that_diagram(self):
+        # AC: diagrams AC-4
+        p = self.spec(diagram("demo: one", "first", "  %% item A: src/a.py") + diagram("demo: two", "second", "  %% item C: src/c/"))
+        self.assertEqual([d["dark_tasks"] for d in p.status()["diagrams"]], [[2], [1]])
+
+    def test_a_box_showing_part_of_a_file_shows_only_the_tasks_it_names(self):
+        # AC: diagrams AC-4
+        p = self.project({"specs/demo/requirements.md": requirements("AC-1: one"),
+                          "specs/demo/tasks.md": "# Tasks\n\n" + task(1, "AC-1", "src/a.py") + task(2, "AC-1", "src/a.py")
+                          + task(3, "AC-1", "src/a.py"),
+                          "specs/demo/diagrams.md": "# Diagrams: demo\n\n" + diagram("demo: parts", "parts", "  %% item A1: src/a.py (task 1)",
+                                                                                       "  %% item A3: src/a.py (task 3, removed)"),
+                          "src/a.py": ""})
+        self.assertEqual(p.status()["diagrams"][0]["dark_tasks"], [2])
+
+    def test_a_process_step_shows_the_tasks_it_names(self):
+        # AC: diagrams AC-4
+        p = self.spec(diagram("demo: steps", "what the operator does", "  %% step S1: tasks 1, 2"))
+        self.assertEqual(p.status()["diagrams"][0]["dark_tasks"], [])
+
+    def test_a_diagram_whose_boxes_name_nothing_shows_no_task(self):
+        # AC: diagrams AC-4
+        p = self.spec(diagram("demo: flow", "how it works", '  A["reads the reply"] --> B["writes the score"]'))
+        self.assertEqual(p.status()["diagrams"][0]["dark_tasks"], [1, 2])
 
     def test_a_spec_without_committed_diagrams_has_none(self):
         # AC: diagrams AC-4

@@ -28,10 +28,11 @@ Output ("version": 1):
             stale: null, or {newer [up to ten files], count}: code or test files changed after the
             oldest results file was written, committed or not (specs and documents don't count)
   unplanned {checked, commits, files {file: ["<commit> <subject>"]}, code, note}
-  diagrams  [{title, asked_for, boxes, unknown_boxes [{box, item}]}] from the spec's diagrams.md: a
-            '## <title>' section per diagram, an '**Asked for**:' line, a Mermaid block whose boxes
-            name their item with '%% item <box>: <Touches entry>' (optionally '(task 2)' for part of
-            a file); unknown_boxes name an item no task lists
+  diagrams  [{title, asked_for, boxes, unknown_boxes [{box, item}], dark_tasks}] from the spec's
+            diagrams.md: a '## <title>' section per diagram, an '**Asked for**:' line, a Mermaid block
+            whose boxes name their item with '%% item <box>: <Touches entry>' (optionally '(task 2)'
+            for part of a file) and process steps their tasks with '%% step <box>: tasks 1, 2';
+            unknown_boxes name an item no task lists, dark_tasks the tasks no box shows
   unshown   Touches entries no box of the spec's diagrams shows (empty when no diagram names items)
   architecture  only when WHITTLESPEC.md binds an architecture model: ws-arch.py's check with the
             files this spec's tasks' own commits changed. {state: agree | differ | invalid | not
@@ -158,13 +159,16 @@ def stale(root, tracked, files):
 
 ITEM_LINE = re.compile(r"^\s*%%\s*item\s+([\w-]+)\s*:\s*(.+?)\s*$", re.M)
 PART = re.compile(r"\s*\([^)]*\)$")  # "(task 2)" or "(task 3, removed)": the box shows part of the file
+STEP_LINE = re.compile(r"^\s*%%\s*step\s+[\w-]+\s*:\s*tasks?\s+([\d,\s]+?)\s*$", re.M)
 
 
-def committed_diagrams(spec_dir, entries):
-    """([{title, asked_for, boxes, unknown_boxes [{box, item}]}], [Touches entries no box shows]) from
-    the spec's diagrams.md: one diagram per '## <title>' section with an '**Asked for**:' line and a
+def committed_diagrams(spec_dir, entries, touches=None):
+    """([{title, asked_for, boxes, unknown_boxes [{box, item}], dark_tasks}], [Touches entries no box shows])
+    from the spec's diagrams.md: one diagram per '## <title>' section with an '**Asked for**:' line and a
     Mermaid block. A box names its item with '%% item <box>: <Touches entry>'; boxes without such a
-    line are context and unchecked. Entries no box shows count only when some diagram names items."""
+    line are context and unchecked. Entries no box shows count only when some diagram names items.
+    dark_tasks: tasks no box of the diagram shows, from touches {task number: its Touches entries}; a
+    box narrowed with '(task 2)' shows only the tasks it names, a '%% step <box>: tasks 1, 2' line those."""
     path = spec_dir / "diagrams.md"
     if not path.is_file():
         return [], []
@@ -173,10 +177,18 @@ def committed_diagrams(spec_dir, entries):
         title, _, body = section.partition("\n")
         asked = re.search(r"^\*\*Asked for\*\*:\s*(.+?)\s*$", body, re.M)
         block = re.search(r"^```mermaid\s*\n(.*?)^```", body, re.M | re.S)
-        boxes = [(m.group(1), PART.sub("", m.group(2))) for m in ITEM_LINE.finditer(block.group(1) if block else "")]
+        source = block.group(1) if block else ""
+        lines = list(ITEM_LINE.finditer(source))
+        boxes = [(m.group(1), PART.sub("", m.group(2))) for m in lines]
         shown |= {item for _, item in boxes}
+        lit = {int(n) for m in STEP_LINE.finditer(source) for n in re.findall(r"\d+", m.group(1))}
+        for m in lines:
+            item, part = PART.sub("", m.group(2)), PART.search(m.group(2))
+            named = {int(n) for n in re.findall(r"\d+", part.group(0))} if part else None
+            lit |= {k for k, entries_of in (touches or {}).items() if item in entries_of and (named is None or k in named)}
         diagrams.append({"title": title.strip(), "asked_for": asked.group(1) if asked else None, "boxes": len(boxes),
-                         "unknown_boxes": [{"box": b, "item": i} for b, i in boxes if i not in entries]})
+                         "unknown_boxes": [{"box": b, "item": i} for b, i in boxes if i not in entries],
+                         "dark_tasks": sorted(k for k in (touches or {}) if k not in lit)})
     unshown = [e for e in entries if e not in shown] if shown else []
     return diagrams, unshown
 
@@ -378,7 +390,7 @@ def status(spec_dir, junit=None):
         "unplanned": {"checked": bool(checked), "commits": len(checked), "files": unplanned, "code": code, "note": note},
         "neighbours": neighbours(root, tracked, affected),
     }
-    out["diagrams"], out["unshown"] = committed_diagrams(spec_dir, list(items))
+    out["diagrams"], out["unshown"] = committed_diagrams(spec_dir, list(items), {k: set(t["touches"]) for k, t in delivered.items()})
     model = architecture(root, report["spec"], delivered)
     if model is not None:
         out["architecture"] = model
@@ -418,7 +430,8 @@ def main(argv):
           f"{count('untested')} untested), {len(st['results']['unmatched'])} citations without a single result, "
           + (f"results older than {st['results']['stale']['count']} changed file(s), " if st["results"]["stale"] else "")
           + (f"{len(st['unplanned']['files'])} unplanned files" if st["unplanned"]["checked"] else "unplanned files not checked")
-          + (f", {sum(len(d['unknown_boxes']) for d in st['diagrams'])} boxes naming an unlisted item, {len(st['unshown'])} items no box shows" if st["diagrams"] else "")
+          + (f", {sum(len(d['unknown_boxes']) for d in st['diagrams'])} boxes naming an unlisted item, {len(st['unshown'])} items no box shows"
+             f", {sum(len(d['dark_tasks']) for d in st['diagrams'])} tasks a diagram doesn't show" if st["diagrams"] else "")
           + f" -> {out}")
 
 
