@@ -48,8 +48,10 @@ a reference a renamed component left behind.
 With a model bound, a plan states its change against the model in an `## Architecture change`
 table instead of a free-text components table: one row per change, `| added, changed or removed
 | element | what and why |`, the element named exactly as in the model, a component by its full
-id (`bench.rack`) and a relation as `source -[kind]-> target`. The *what and why* becomes the
-box's subtitle, so about eight words.
+id (`bench.rack`) and a relation as `source -[kind]-> target`. An added component names the
+code it will cover after its id, `` `bench.new` (src/bench/new.py) ``, and the task that builds it
+copies that list into the model. The *what and why* becomes the box's subtitle, so about eight
+words.
 
 `ws-arch.py diagram <spec-dir>`, run from the project root, prints the plan's *how it works*
 diagram: the changed components, the ends of every added or removed relation, and their direct

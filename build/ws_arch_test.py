@@ -573,6 +573,25 @@ class PlanDiagram(Case):
         self.assertTrue({"app_hub", "app_second", "app_n13", "app_n14"} <= boxes, boxes)
         self.assertIn("5 more neighbours are left out", out)
 
+    def test_an_added_component_covers_the_code_the_table_names_for_it(self):
+        # AC: architecture AC-9
+        tasks = ("# Tasks\n\n### Task 1 [autonomous]: x\n\n- [ ] **Goal**: x\n- **Delivers**: AC-1\n"
+                 "- **Touches**: src/judge/ask.py (new), src/judge/batch.py (new), src/evaluator/score.py\n")
+        p = self.plan(["| added | `app.judge` (src/judge/ask.py, src/judge/batch.py) | asks model judges |",
+                       "| added | `app.evaluator -[imports]-> app.judge` | evaluator calls it |"], tasks=tasks)
+        code, out, err = self.diagram(p)
+        self.assertEqual(code, 0, err)
+        items = re.findall(r"^  %% item (\w+): (.+)$", out, re.M)
+        self.assertEqual(sorted(items), [("app_evaluator", "src/evaluator/score.py"),
+                                         ("app_judge", "src/judge/ask.py"), ("app_judge", "src/judge/batch.py")])
+        self.assertIn('app_judge["<b>judge</b><br/>asks model judges"]', out)
+
+    def test_code_named_for_a_component_that_is_not_added_is_refused(self):
+        # AC: architecture AC-9
+        code, out, err = self.diagram(self.plan(["| changed | `app.runner` (src/runner/new.py) | x |"]))
+        self.assertEqual(code, 2)
+        self.assertIn("app.runner", err)
+
     def test_each_box_names_the_touches_entries_its_component_covers(self):
         # AC: architecture AC-9
         tasks = ("# Tasks\n\n### Task 1 [autonomous]: x\n\n- [ ] **Goal**: x\n- **Delivers**: AC-1\n"

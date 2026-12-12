@@ -46,7 +46,8 @@ claimed twice; nothing compared), 3 not checked (no binding, LikeC4 unavailable)
 diagram prints the Mermaid source of a plan's *how it works* diagram, drawn from the model and the
 '## Architecture change' table in <spec-dir>/plan.md. Each row is | added, changed or removed |
 `element` | what and why |, the element a component id (`bench.rack`) or a relation
-(`bench.cell -[imports]-> bench.rack`). It draws the changed components and their direct
+(`bench.cell -[imports]-> bench.rack`); an added component may name its code after it, as
+`bench.new` (src/bench/new.py, src/bench/more/), so its box can name the Touches entries it covers. It draws the changed components and their direct
 neighbours, up to twelve boxes (neighbours connected to the most changed components first; the
 description counts those left out), grouped by their parent element, with every relation between
 a changed component and a shown one (none between two unchanged neighbours): imports solid, other
@@ -338,7 +339,7 @@ def described(report):
 
 
 MAX_BOXES = 12
-ROW = re.compile(r"^\|\s*([^|]+?)\s*\|\s*`?([^|`]+?)`?\s*\|\s*([^|]*?)\s*\|\s*$")
+ELEMENT = re.compile(r"^`?([^`(]+?)`?\s*(?:\(([^)]*)\))?$")
 RELATION = re.compile(r"^(\S+)\s+-\[(\w+)\]->\s+(\S+)$")
 CLASSES = {"new": "stroke:#3fb950,stroke-width:2px", "changed": "stroke:#d4a72c,stroke-width:2px",
            "removed": "stroke:#f85149,stroke-width:2px,stroke-dasharray:4 3", "existing": "stroke:#6a6a72,stroke-width:1px"}
@@ -351,9 +352,15 @@ def change_table(plan):
     found = re.search(r"^## Architecture change\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not found:
         return None
-    rows = [ROW.match(line.strip()) for line in found.group(1).splitlines() if line.strip().startswith("|")]
-    rows = [r.groups() for r in rows if r]
-    return [r for r in rows if r[0].lower() != "change" and not set(r[0]) <= set("-: ")]
+    rows = []
+    for line in found.group(1).splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not line.strip().startswith("|") or len(cells) != 3 or cells[0].lower() == "change" or set(cells[0]) <= set("-: "):
+            continue
+        element = ELEMENT.match(cells[1])
+        name, code = (element.group(1).strip(), element.group(2)) if element else (cells[1].strip("` "), None)
+        rows.append((cells[0], name, [c.strip(" `") for c in code.split(",") if c.strip(" `")] if code else [], cells[2]))
+    return rows
 
 
 def box(eid):
@@ -384,7 +391,7 @@ def diagram(root, spec_dir):
     elements = model.get("elements", {})
     relations = {(r["source"].get("model"), r.get("kind"), r["target"].get("model")) for r in model.get("relations", {}).values()}
     errors, changed, added_rel, removed_rel, texts = [], {}, set(), set(), {}
-    for change, element, text in rows:
+    for change, element, code, text in rows:
         kind = change.lower()
         if kind not in KIND:
             errors.append(f"'{change}' for {element} is not added, changed or removed")
@@ -399,6 +406,10 @@ def diagram(root, spec_dir):
             (added_rel if kind == "added" else removed_rel if kind == "removed" else set()).add(triple)
             continue
         eid = element.strip()
+        if code and kind != "added":
+            errors.append(f"{eid} names code, but only an added component does; the model lists the others' code")
+        for entry in code:
+            claims.setdefault(entry, eid)
         if kind == "added" and eid in elements:
             errors.append(f"{eid} is added, but the model already has it")
         elif kind != "added" and eid not in elements:
