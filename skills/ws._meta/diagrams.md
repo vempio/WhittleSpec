@@ -74,7 +74,10 @@ data flow, the *how it works* diagram is redrawn, or regenerated, in the same ch
   each group), or it renders as one thin column.
 - Colour only by meaning, with class definitions named `new`, `changed`, `removed`,
   `decision` or `existing`, setting the border only: no fill and no text colour. A fill chosen
-  for one background made boxes unreadable on another.
+  for one background made boxes unreadable on another. The border colours are mid-tones that
+  stand out from dark and light backgrounds alike: `new` #2f9e57, `changed` #b8860b, `removed`
+  #d0473f and dashed, `decision` #8e5fd0, `existing` #80808a. Shading in a sequence diagram
+  uses the same colours at low opacity, so the background shows through.
 
 ## Committed form
 
