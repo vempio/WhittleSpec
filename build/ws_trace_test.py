@@ -122,11 +122,11 @@ class Criteria(ProjectCase):
         self.assertEqual([c["id"] for c in listed], ["AC-1", "AC-2"])
 
     def test_a_removed_criterion_is_listed_as_removed(self):
-        """AC: traceability AC-1 ('AC-n: (removed) ...' keeps its number)"""
-        # Arrange: a spec where AC-2 was dropped and kept as 'AC-2: (removed) ...'
+        """AC: traceability AC-1 ('AC-n: (removed)' keeps its number)"""
+        # Arrange: a spec where AC-2 was dropped and kept as 'AC-2: (removed)'
         # Act: report on the spec
         # Assert: AC-2 is listed and marked removed; it is not reported as uncited
-        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: Given a, then b.", "AC-2: (removed) Given c, then d.")})
+        p = self.project({"specs/demo-spec/requirements.md": requirements("AC-1: Given a, then b.", "AC-2: (removed)")})
         r = p.report()
         self.assertTrue(criterion(r, "AC-2")["removed"])
         self.assertNotIn("AC-2", [g["detail"].get("criterion") for g in gaps(r, "uncited")])

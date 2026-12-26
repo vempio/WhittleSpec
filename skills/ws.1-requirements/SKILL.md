@@ -118,7 +118,7 @@ As a [user type] I want [goal] So that [benefit]
 
 #### Criterion numbers
 
-Each criterion starts `AC-n:`, unique in its spec. Tests cite it with the spec's name, `AC: <spec> AC-n`, and tasks name it in their `Delivers:` line, so a number is never reused or renumbered: a new criterion takes the next unused number, and a dropped one stays as `AC-n: (removed) <old text>`. A criterion no automated test can prove — a hardware observation, a reviewer's judgement — is written `AC-n (demo):`; the completion gate accepts the task's recorded demo for it instead of a citing test. Refining (Mode 2) follows the same rules.
+Each criterion starts `AC-n:`, unique in its spec. Tests cite it with the spec's name, `AC: <spec> AC-n`, and tasks name it in their `Delivers:` line, so a number is never reused or renumbered: a new criterion takes the next unused number, and a dropped one stays as just `AC-n: (removed)`, without its old text. A criterion no automated test can prove — a hardware observation, a reviewer's judgement — is written `AC-n (demo):`; the completion gate accepts the task's recorded demo for it instead of a citing test. Refining (Mode 2) follows the same rules.
 
 #### AC negative-case discipline
 
